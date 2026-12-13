@@ -25,11 +25,14 @@ Deno.serve(async (req) => {
     if (error) return json({ error: error.message }, 429)
     const port = Number(Deno.env.get('SMTP_PORT') ?? '465')
     const t = nodemailer.createTransport({ host: env('SMTP_HOST'), port, secure: port === 465, auth: { user: env('SMTP_USER'), pass: env('SMTP_PASS') } })
-    const ecole = structure.trim() || 'autre école'
+    // « [Outil] Structure » : suggestions venues des autres outils (Ramadhan, liste d'invités…) ; sinon Madrassa
+    const m = structure.trim().match(/^\[([^\]]{1,40})\]\s*(.*)$/)
+    const outil = m ? m[1] : 'Madrassa'
+    const ecole = (m ? m[2] : structure).trim() || 'autre structure'
     try {
       await t.sendMail({
         from: Deno.env.get('SMTP_FROM') ?? env('SMTP_USER'), to: dest,
-        subject: `Madrassa — ${type === 'BUG' ? 'Bug signalé' : 'Amélioration suggérée'} — ${ecole}`,
+        subject: `${outil} — ${type === 'BUG' ? 'Bug signalé' : 'Amélioration suggérée'} — ${ecole}`,
         text: `${texte.trim()}\n\n— Envoyé depuis l'application par « ${ecole} » (nom de la personne non transmis).`,
       })
       return json({ ok: true })
