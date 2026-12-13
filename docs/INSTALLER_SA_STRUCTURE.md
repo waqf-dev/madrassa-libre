@@ -18,6 +18,17 @@ Ce guide permet à une madrassa, une école ou une association d'avoir **sa prop
 
 ---
 
+## En bref : ce que vous allez faire
+
+1. **Créer un compte GitHub** et copier le dépôt : GitHub garde **votre copie du programme** et la met à jour chaque nuit.
+2. **Créer un compte Supabase** : c'est **votre base de données** (familles, élèves, notes, paiements) et la gestion des connexions.
+3. **Créer un compte Vercel** : il **met votre site en ligne** à une adresse propre à votre structure.
+4. **Relier les trois** (quelques codes à copier-coller dans GitHub) pour que les mises à jour arrivent toutes seules.
+5. **Créer le compte administrateur** puis **personnaliser** : nom, logos, cotisations, classes.
+6. **Créer les comptes** des professeurs et du secrétariat, et **importer les familles** (modèle Excel fourni).
+7. **Fabriquer l'appli Android** en un clic, que les familles installent depuis la page de connexion.
+8. **Options**, si vous le souhaitez : e-mails automatiques (Gmail), paiement en ligne (HelloAsso, PayPal), notifications sur téléphone.
+
 ## Sommaire
 
 0. [Ce qu'il vous faut](#0-ce-quil-vous-faut)
