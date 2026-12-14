@@ -40,7 +40,7 @@ fi
 
 echo "== 3/3 Envoi (dossier sans historique git)"
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP" 2>/dev/null || true' EXIT
 cp -r .vercel "$TMP/"
 (cd "$TMP" && npx vercel deploy --prebuilt --prod --yes)
 
