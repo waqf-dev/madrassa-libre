@@ -25,3 +25,4 @@ supabase/functions/**/.env*
 
 # Journal interne (noms de familles réels)
 PROJET.md
+.vercel-env-production-local.sauvegarde

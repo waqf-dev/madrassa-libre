@@ -11,7 +11,8 @@
     "android:sync": "npm run build && npx cap sync android",
     "apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1",
     "test:sql": "node supabase/tests/rls.test.mjs",
-    "demo": "vite --mode demo"
+    "demo": "vite --mode demo",
+    "mettre-en-ligne": "bash scripts/mettre-en-ligne.sh"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
