@@ -4,7 +4,6 @@ import { useParams } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { TopBar } from '../../components/shell/TopBar'
 import { Button } from '../../components/ui/Button'
-import { Segmented } from '../../components/ui/Segmented'
 import { Async, EmptyState, ListSkeleton } from '../../components/ui/States'
 import { useToast } from '../../components/ui/Toast'
 import { formatDate } from '../../lib/format'
@@ -12,10 +11,10 @@ import { genreClass } from '../../lib/genre'
 import { imprimer } from '../../lib/native/print'
 import { useParametres } from '../../lib/hooks/session'
 import { useClass, useClassAttendanceHistory, useClassRoster, useNomClasse } from '../../lib/hooks/teacher'
-import { LIBELLE_PERIODE, bornesPeriode, periodeCourante } from '../../lib/hooks/vieEleve'
+import { bornesPeriode, libellePeriode } from '../../lib/hooks/vieEleve'
+import { ChoixPeriode } from '../../components/teacher/ChoixPeriode'
 import type { AttendanceRecord, Periode, StatutPresence } from '../../lib/types'
 
-type Choix = Periode | 'ANNEE'
 interface Seance { cle: string; date: string; creneau: string }
 interface Ligne { id: string; nom: string; genre?: 'F' | 'M' | null; sorti: boolean }
 
@@ -40,9 +39,9 @@ export default function FeuilleAppelPage() {
   const classe = useClass(classId)
   const nomClasse = useNomClasse()
   const roster = useClassRoster(classId)
-  const [choix, setChoix] = useState<Choix>(periodeCourante)
+  const [choix, setChoix] = useState<Periode>('ANNEE')
   const annee = p?.annee_courante ?? `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
-  const [debut, fin] = choix === 'ANNEE' ? [bornesPeriode(annee, 'T1')[0], bornesPeriode(annee, 'T3')[1]] : bornesPeriode(annee, choix)
+  const [debut, fin] = bornesPeriode(annee, choix)
   const histo = useClassAttendanceHistory(classId, debut, fin)
 
   const { seances, lignes, cellules } = useMemo(() => {
@@ -71,7 +70,7 @@ export default function FeuilleAppelPage() {
   }, [seances])
   const titreSeance = (s: Seance) => `${jj_mm(s.date)}${(deuxCreneaux.get(s.date) ?? 0) > 1 ? (s.creneau === 'MATIN' ? ' M' : ' AM') : ''}`
   const total = (id: string, st: StatutPresence[]) => seances.filter((s) => { const c = cellules.get(`${id}#${s.cle}`); return c && st.includes(c.statut) }).length
-  const libelle = choix === 'ANNEE' ? `année ${annee}` : LIBELLE_PERIODE[choix]
+  const libelle = choix === 'ANNEE' ? `année ${annee}` : libellePeriode(choix)
   const nomOfficiel = classe.data?.nom_classe ?? ''
 
   async function exporter() {
@@ -96,8 +95,7 @@ export default function FeuilleAppelPage() {
       <TopBar title="Feuille d’appel" back={`/classes/${classId}`} subtitle={classe.data ? nomClasse(classe.data) : undefined} />
       <div className="mx-auto space-y-3 px-3 lg:mx-0 lg:px-8">
         <div className="max-w-2xl space-y-3 print:hidden">
-          <Segmented label="Période" value={choix} onChange={setChoix} className="w-full"
-            options={[...(['T1', 'T2', 'T3'] as const).map((x) => ({ value: x as Choix, label: x === 'T1' ? '1er trim.' : x === 'T2' ? '2e trim.' : '3e trim.' })), { value: 'ANNEE' as Choix, label: 'Année' }]} />
+          <ChoixPeriode value={choix} onChange={setChoix} />
           <div className="grid grid-cols-2 gap-2">
             {!Capacitor.isNativePlatform() && (
               <Button variant="secondary" onClick={() => void exporter()} disabled={!seances.length}><FileSpreadsheet aria-hidden size={16} />Excel</Button>

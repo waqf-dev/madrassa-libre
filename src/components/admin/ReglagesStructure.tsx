@@ -11,6 +11,7 @@ import { useToast } from '../ui/Toast'
 
 const CHAMPS: { cle: keyof Reglages; label: string; aide?: string; type?: string }[] = [
   { cle: 'nom_etablissement', label: 'Nom de l\'école', aide: 'Affiché dans l\'application, les messages, les fiches et les bulletins.' },
+  { cle: 'nom_arabe', label: 'Nom en arabe', aide: 'En tête des bulletins (ex. مدرسة التوبة). Vide : « مدرسة ».' },
   { cle: 'nom_association', label: 'Association (gestionnaire)', aide: 'Responsable du traitement des données (politique de confidentialité).' },
   { cle: 'adresse', label: 'Adresse' },
   { cle: 'telephone_contact', label: 'Téléphone', type: 'tel' },

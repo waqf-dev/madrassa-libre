@@ -44,6 +44,8 @@ export interface Parametres {
   email_contact: string | null
   // Réglages de la structure (migration 45, Administration → Structure)
   nom_association?: string | null
+  /** Nom en arabe, en tête des bulletins (vide = « مدرسة ») */
+  nom_arabe?: string | null
   adresse?: string | null
   iban?: string | null
   lien_paiement?: string | null
@@ -59,7 +61,7 @@ export interface Parametres {
 }
 
 /** Champs modifiables par l'administrateur (modifier_structure). */
-export type ReglagesStructure = Partial<Pick<Parametres, 'nom_etablissement' | 'nom_association' | 'adresse' | 'telephone_contact' | 'email_contact'
+export type ReglagesStructure = Partial<Pick<Parametres, 'nom_etablissement' | 'nom_arabe' | 'nom_association' | 'adresse' | 'telephone_contact' | 'email_contact'
   | 'iban' | 'lien_paiement' | 'logo_url' | 'logo2_url' | 'reglement_pdf_url' | 'reglement_images' | 'encaisseurs' | 'partager_suggestions' | 'paiement_helloasso' | 'paiement_paypal'>>
 
 export interface Family {
@@ -473,7 +475,8 @@ export interface OnlinePayment {
 }
 // ---------- Suivi de l'élève (migration 28) ----------
 /** Trimestres du bulletin : T1 = sept.–déc., T2 = janv.–mars, T3 = avr.–juin. */
-export type Periode = 'T1' | 'T2' | 'T3'
+/** Période d'un bulletin / d'un relevé : année, semestre, trimestre ou mois (M01…M12). */
+export type Periode = 'ANNEE' | 'S1' | 'S2' | 'T1' | 'T2' | 'T3' | `M${'01' | '02' | '03' | '04' | '05' | '06' | '07' | '08' | '09' | '10' | '11' | '12'}`
 export type CategorieIncident = 'COMPORTEMENT' | 'TRAVAIL' | 'RETARD_ABSENCE' | 'MATERIEL' | 'AUTRE'
 export interface Incident {
   id: string

@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { TopBar } from '../../components/shell/TopBar'
 import { Button } from '../../components/ui/Button'
-import { Segmented } from '../../components/ui/Segmented'
 import { Async, EmptyState, ListSkeleton } from '../../components/ui/States'
 import { useToast } from '../../components/ui/Toast'
 import { formatDate } from '../../lib/format'
@@ -12,7 +11,8 @@ import { imprimer } from '../../lib/native/print'
 import { useParametres, useSession } from '../../lib/hooks/session'
 import { useClass, useClassAttendanceHistory, useClassGrades, useClassRoster, useNomClasse } from '../../lib/hooks/teacher'
 import { anneesHegire, echelleBulletin, ligneDeMatiere, lignesModele, type LigneModele } from '../../lib/bulletin'
-import { LIBELLE_PERIODE, bornesPeriode, periodeCourante, useBulletins } from '../../lib/hooks/vieEleve'
+import { bornesPeriode, bulletinDe, libellePeriode, useBulletins } from '../../lib/hooks/vieEleve'
+import { ChoixPeriode } from '../../components/teacher/ChoixPeriode'
 import { normaliser } from '../../lib/search'
 import type { Bulletin, Grade, Periode, RosterEntry } from '../../lib/types'
 import { Users } from 'lucide-react'
@@ -66,7 +66,7 @@ const ARABE = { fontFamily: 'Amiri, "Noto Naskh Arabic", "Traditional Arabic", "
 const couleurs = { printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as const
 
 /**
- * Bulletins d'une classe, par trimestre, d'après les modèles papier : petits sur 10, grands sur 20.
+ * Bulletins d'une classe, par période (année par défaut, semestre, trimestre ou mois), d'après les modèles papier : petits sur 10, grands sur 20.
  * Contrôle continu / examen / moyenne par matière, classement, jours de présence, observation du professeur.
  * Impression (ou PDF) de tous les bulletins de la classe d'un coup.
  */
@@ -79,7 +79,7 @@ export default function BulletinsPage() {
   const nomClasse = useNomClasse()
   const roster = useClassRoster(classId)
   const grades = useClassGrades(classId)
-  const [periode, setPeriode] = useState<Periode>(periodeCourante)
+  const [periode, setPeriode] = useState<Periode>('ANNEE')
   const bulletins = useBulletins(classId, periode)
   const [ouvert, setOuvert] = useState<string | null>(null)
   const [seul, setSeul] = useState<string | null>(null)
@@ -125,7 +125,7 @@ export default function BulletinsPage() {
   async function imprimerTout(id: string | null) {
     setSeul(id)
     await new Promise((r) => setTimeout(r, 50))
-    try { await imprimer(`Bulletins ${nomOfficiel} ${LIBELLE_PERIODE[periode]}`) } catch (e) { toast.show((e as Error).message, { tone: 'error' }) }
+    try { await imprimer(`Bulletins ${nomOfficiel} ${libellePeriode(periode)}`) } catch (e) { toast.show((e as Error).message, { tone: 'error' }) }
   }
 
   return (
@@ -134,8 +134,7 @@ export default function BulletinsPage() {
         actions={<Button size="sm" className="me-1" onClick={() => void imprimerTout(null)} disabled={!roster.data?.length}>
           <Printer aria-hidden size={16} />Imprimer la classe</Button>} />
       <div className="mx-auto max-w-2xl space-y-3 px-4 print:hidden lg:mx-0 lg:px-8">
-        <Segmented label="Trimestre" value={periode} onChange={setPeriode} className="w-full"
-          options={(['T1', 'T2', 'T3'] as const).map((x) => ({ value: x, label: LIBELLE_PERIODE[x] }))} />
+        <ChoixPeriode value={periode} onChange={setPeriode} />
         <p className="text-xs text-muted">
           Bulletin {petits ? 'des petits, sur 10' : 'des grands, sur 20'} : notes du {formatDate(debut)} au {formatDate(fin)} ({notes.length} note(s)),
           ramenées sur {echelle}. Moyenne d’une matière = moyenne du contrôle continu et de l’examen (ou de celui qui existe).
@@ -173,7 +172,7 @@ export default function BulletinsPage() {
                   <div className="flex flex-1 items-center justify-center rounded-md border border-[#7a8a99] px-4 py-3 text-[16pt] uppercase shadow-[3px_3px_0_#9aa]"
                     style={{ ...TITRE, background: '#bfe3ea' }}>{p?.nom_etablissement}</div>
                   <div className="flex w-[62mm] items-center justify-center rounded-md border border-[#7a8a99] px-4 py-1 text-[26pt] shadow-[3px_3px_0_#9aa]"
-                    dir="rtl" lang="ar" style={{ ...ARABE, background: petits ? '#dfe9a8' : '#f2f2ee' }}>مدرسة</div>
+                    dir="rtl" lang="ar" style={{ ...ARABE, background: petits ? '#dfe9a8' : '#f2f2ee' }}>{p?.nom_arabe || 'مدرسة'}</div>
                 </header>
                 <h1 className="mt-4 text-center text-[15pt] uppercase" style={TITRE}>
                   {petits ? 'Bulletin annuel' : 'Bulletin semi-annuel'} {hegire ? `${hegire} ` : ''}({p?.annee_courante.replace('-', ' - ')})
@@ -191,7 +190,7 @@ export default function BulletinsPage() {
                   </div>
                 </div>
                 <div className="mt-4 flex items-end justify-between border-b-4 border-double border-[#d9a5b3] pb-1">
-                  <span className="text-[11pt] uppercase" style={TITRE}>Bulletin du {LIBELLE_PERIODE[periode]}</span>
+                  <span className="text-[11pt] uppercase" style={TITRE}>Bulletin {bulletinDe(periode, p?.annee_courante ?? '')}</span>
                   <span className="text-[13pt] text-[#a52a3a]" style={TITRE}>MOYENNE : <span className="mx-2 text-black">{fmt(c.total.moy) || '……'}</span>/ {echelle}</span>
                 </div>
                 <table className="mt-2 w-full border-collapse text-[10.5pt]">
@@ -204,21 +203,21 @@ export default function BulletinsPage() {
                   </tr></thead>
                   <tbody>
                     {c.lignes.map((l) => (
-                      <tr key={l.cle} className="h-[11mm]">
-                        <td className={`${cellule} text-[18pt] leading-none`} dir="rtl" lang="ar" style={ARABE}>{l.ar}</td>
+                      <tr key={l.cle} className="h-[9.5mm]">
+                        <td className={`${cellule} text-[16pt] leading-none`} dir="rtl" lang="ar" style={ARABE}>{l.ar}</td>
                         <td className={`${cellule} ${l.fr.length > 18 ? 'text-[9pt] font-semibold' : 'uppercase'}`}>{l.fr}</td>
                         <td className={cellule}>{fmt(l.cc, l.abs)}</td>
                         <td className={cellule}>{fmt(l.ex, l.abs)}</td>
                         <td className={`${cellule} font-bold`}>{fmt(l.moy, l.abs)}</td>
                       </tr>
                     ))}
-                    <tr className="h-[12mm] font-bold">
+                    <tr className="h-[10mm] font-bold">
                       <td colSpan={2} className={`${cellule} text-[12pt]`}>{petits ? 'MOYENNE DE L’ÉLÈVE' : 'MOYENNE DE LA CLASSE'}</td>
                       <td className={cellule}>{fmt(petits ? c.total.cc : moyClasse.cc)}</td>
                       <td className={cellule}>{fmt(petits ? c.total.ex : moyClasse.ex)}</td>
                       <td className={cellule}>{fmt(petits ? c.total.moy : moyClasse.moy)}</td>
                     </tr>
-                    <tr className="h-[13mm]">
+                    <tr className="h-[11mm]">
                       <td colSpan={2} className={`${cellule} text-[9.5pt] uppercase`}>
                         Nombre de jours de présence{petits && <span className="block normal-case">{moisPeriode(debut, fin)}</span>}
                       </td>
@@ -234,7 +233,7 @@ export default function BulletinsPage() {
                   </div>
                 </section>
                 <div className="mt-3 border-t border-[#555] pt-2 text-center text-[10.5pt] font-semibold">SIGNATURE DES PROFESSEURS</div>
-                {!petits && <div className="mt-[18mm] text-center text-[10.5pt] font-semibold">SIGNATURE DES PARENTS</div>}
+                {!petits && <div className="mt-[14mm] text-center text-[10.5pt] font-semibold">SIGNATURE DES PARENTS</div>}
               </div>
             </article>
           )
@@ -265,7 +264,7 @@ function EleveBulletin({ eleve, classId, periode, echelle, calcul, rang: r, bull
       {ouvert && (
         <div className="space-y-3 border-t border-line p-3">
           {notees.length === 0
-            ? <p className="text-sm text-muted">Aucune note ce trimestre : le bulletin sera imprimé avec des cases vides.</p>
+            ? <p className="text-sm text-muted">Aucune note sur cette période : le bulletin sera imprimé avec des cases vides.</p>
             : (
               <table className="w-full text-sm">
                 <thead><tr className="text-xs text-muted"><th className="text-start font-normal">Matière</th><th className="font-normal">Contrôle</th><th className="font-normal">Examen</th><th className="font-normal">Moy. /{echelle}</th></tr></thead>

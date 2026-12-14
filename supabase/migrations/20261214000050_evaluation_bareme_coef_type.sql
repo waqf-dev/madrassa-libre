@@ -3,6 +3,8 @@
 --   2. modifier_evaluation : en plus de l'intitulé, de la matière et de la date, change le barème, le coefficient
 --      et le type d'une évaluation déjà créée. Les notes sont conservées telles quelles ; un barème plus petit
 --      qu'une note déjà saisie est refusé. Mêmes droits qu'avant : le créateur de l'évaluation, ou l'admin.
+--   3. bulletins.periode : ANNEE, S1-S2, T1-T3 ou M01-M12.
+--   4. parametres.nom_arabe (en-tête des bulletins).
 
 alter table public.grades add column if not exists type_eval text not null default 'CONTROLE'
   check (type_eval in ('CONTROLE', 'EXAMEN'));
@@ -57,3 +59,42 @@ begin
 end $$;
 revoke execute on function public.modifier_evaluation(uuid, date, text, text, text, text, date, numeric, numeric, text) from public, anon;
 grant execute on function public.modifier_evaluation(uuid, date, text, text, text, text, date, numeric, numeric, text) to authenticated;
+
+
+-- 3. Périodes des bulletins : année, semestres, trimestres ou mois (au choix).
+alter table public.bulletins drop constraint if exists bulletins_periode_check;
+alter table public.bulletins add constraint bulletins_periode_check
+  check (periode ~ '^(ANNEE|T[1-3]|S[12]|M(0[1-9]|1[0-2]))$');
+
+-- 4. Nom de la structure en arabe, en tête des bulletins (vide = « مدرسة »). Réglé dans Administration → Structure.
+alter table public.parametres add column if not exists nom_arabe text check (nom_arabe is null or length(nom_arabe) <= 80);
+
+create or replace function public.modifier_structure(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (is_admin() and can_write()) then raise exception 'Accès refusé'; end if;
+  update parametres set
+    nom_etablissement = coalesce(nullif(trim(p->>'nom_etablissement'), ''), nom_etablissement),
+    nom_association   = case when p ? 'nom_association'   then nullif(trim(p->>'nom_association'), '')   else nom_association end,
+    nom_arabe         = case when p ? 'nom_arabe'         then nullif(trim(p->>'nom_arabe'), '')         else nom_arabe end,
+    adresse           = case when p ? 'adresse'           then nullif(trim(p->>'adresse'), '')           else adresse end,
+    telephone_contact = case when p ? 'telephone_contact' then nullif(trim(p->>'telephone_contact'), '') else telephone_contact end,
+    email_contact     = case when p ? 'email_contact'     then nullif(lower(trim(p->>'email_contact')), '') else email_contact end,
+    iban              = case when p ? 'iban'              then nullif(trim(p->>'iban'), '')              else iban end,
+    lien_paiement     = case when p ? 'lien_paiement'     then nullif(trim(p->>'lien_paiement'), '')     else lien_paiement end,
+    logo_url          = case when p ? 'logo_url'          then nullif(p->>'logo_url', '')                else logo_url end,
+    logo2_url         = case when p ? 'logo2_url'         then nullif(p->>'logo2_url', '')               else logo2_url end,
+    reglement_pdf_url = case when p ? 'reglement_pdf_url' then nullif(p->>'reglement_pdf_url', '')       else reglement_pdf_url end,
+    reglement_images  = case when p ? 'reglement_images'
+                             then coalesce((select array_agg(x) from jsonb_array_elements_text(p->'reglement_images') x), '{}')
+                             else reglement_images end,
+    partager_suggestions = case when p ? 'partager_suggestions' then coalesce((p->>'partager_suggestions')::boolean, true) else partager_suggestions end,
+    paiement_helloasso = case when p ? 'paiement_helloasso' then coalesce((p->>'paiement_helloasso')::boolean, false) else paiement_helloasso end,
+    paiement_paypal    = case when p ? 'paiement_paypal'    then coalesce((p->>'paiement_paypal')::boolean, false)    else paiement_paypal end,
+    encaisseurs       = case when p ? 'encaisseurs'
+                             then coalesce((select array_agg(trim(x)) from jsonb_array_elements_text(p->'encaisseurs') x where trim(x) <> ''), '{}')
+                             else encaisseurs end
+  where id = 1;
+end $$;
+revoke all on function public.modifier_structure(jsonb) from public, anon;
+grant execute on function public.modifier_structure(jsonb) to authenticated;

@@ -1086,6 +1086,15 @@ console.log('\nFiche famille, infos manquantes, incidents, bulletins (migration 
   })
   await ok('bulletins invisibles des familles', async () => n(await as(U.famA, 'select * from bulletins')) === 0)
   await refuse('période inconnue refusée', () => as(P.p5, `insert into bulletins (student_id, class_id, periode) values ('${S.a1}', '${C.c1}', 'T9')`))
+  await ok('bulletins annuel, semestriel et mensuel acceptés (migration 50)', async () => {
+    for (const per of ['ANNEE', 'S2', 'M11']) await as(P.p5, `insert into bulletins (student_id, class_id, periode) values ('${S.a1}', '${C.c1}', '${per}')`)
+    return n(await db.query(`select * from bulletins where student_id = '${S.a1}' and periode in ('ANNEE', 'S2', 'M11')`)) === 3
+  })
+  await refuse('mois 13 refusé', () => as(P.p5, `insert into bulletins (student_id, class_id, periode) values ('${S.a1}', '${C.c1}', 'M13')`))
+  await ok('nom arabe de la structure réglable par l\'admin', async () => {
+    await as(U.admin, `select modifier_structure('{"nom_arabe": " مدرسة التوبة "}'::jsonb)`)
+    return (await db.query('select nom_arabe from parametres where id = 1')).rows[0].nom_arabe === 'مدرسة التوبة'
+  })
 }
 
 console.log('\nStatut des professeurs : Professeur / Ustadha / Stagiaire (migration 29)')
