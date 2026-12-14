@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Check, ChevronRight, NotebookPen, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, ChevronRight, Eye, NotebookPen, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useParams } from 'react-router-dom'
@@ -23,23 +23,24 @@ import { haptic } from '../../lib/native/haptics'
 import { evaluationSchema, type EvaluationForm } from '../../lib/schemas'
 import { useSession } from '../../lib/hooks/session'
 import { useCouleursEvaluations } from '../../lib/hooks/couleursEvaluations'
-import { useClass, useClassGrades, useClassRoster, useDeleteEvaluation, useMatieresMasquees, useRenameEvaluation, useSubmitGrades } from '../../lib/hooks/teacher'
+import { useClass, useClassGrades, useClassRoster, useCollegues, useDeleteEvaluation, useMatieresMasquees, usePartagerEvaluation, useRenameEvaluation, useSubmitGrades } from '../../lib/hooks/teacher'
 import { Segmented } from '../../components/ui/Segmented'
 import type { Grade, TypeEval } from '../../lib/types'
 
 /** id : identifiant de la première note (stable quand l'évaluation est renommée), sert à mémoriser sa couleur. */
-interface Evaluation { key: string; id: string; intitule: string; matiere: string; date: string; bareme: number; coefficient: number; type_eval: TypeEval; notes: Grade[] }
+interface Evaluation { key: string; id: string; intitule: string; matiere: string; date: string; bareme: number; coefficient: number; type_eval: TypeEval; cree_par: string | null; co_editeurs: string[]; notes: Grade[] }
 
 function grouper(grades: Grade[]): Evaluation[] {
   const map = new Map<string, Evaluation>()
   for (const g of grades) {
     const key = `${g.date}|${g.matiere}|${g.intitule ?? ''}`
-    const ev = map.get(key) ?? { key, id: '', intitule: g.intitule ?? g.matiere, matiere: g.matiere, date: g.date, bareme: g.bareme, coefficient: g.coefficient, type_eval: g.type_eval ?? 'CONTROLE', notes: [] }
+    const ev = map.get(key) ?? { key, id: '', intitule: g.intitule ?? g.matiere, matiere: g.matiere, date: g.date, bareme: g.bareme, coefficient: g.coefficient, type_eval: g.type_eval ?? 'CONTROLE', cree_par: null, co_editeurs: [], notes: [] }
     ev.notes.push(g)
     map.set(key, ev)
   }
   for (const ev of map.values()) {
-    ev.id = [...ev.notes].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))[0]!.id
+    const premiere = [...ev.notes].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id))[0]!
+    ev.id = premiere.id; ev.cree_par = premiere.cree_par ?? null; ev.co_editeurs = premiere.co_editeurs ?? []
   }
   return [...map.values()].sort((a, b) => b.date.localeCompare(a.date))
 }
@@ -72,6 +73,24 @@ export default function GradesPage() {
   const submitGrades = useSubmitGrades(classId)
   const deleteEvaluation = useDeleteEvaluation(classId)
   const renameEvaluation = useRenameEvaluation(classId)
+  const partagerEvaluation = usePartagerEvaluation(classId)
+  const collegues = useCollegues()
+  const nomCollegue = (id: string | null) => {
+    if (!id) return 'un ancien compte'
+    if (id === me.real_id) return 'vous'
+    const c = collegues.data?.find((x) => x.id === id)
+    return c ? [c.prenom, c.nom].filter(Boolean).join(' ') : 'une collègue'
+  }
+  // Droits (migration 51) : la créatrice, les collègues qu'elle autorise, la direction et l'administrateur modifient ;
+  // les autres professeurs consultent seulement.
+  const droitsDirection = !me.impersonating && (me.real_role === 'admin' || !!me.compte_ecole || (me.role === 'professeur' && !!me.direction))
+  const peutModifier = (ev: Pick<Evaluation, 'cree_par' | 'co_editeurs'>) =>
+    !me.impersonating && (droitsDirection || ev.cree_par === me.real_id || ev.co_editeurs.includes(me.real_id))
+  const peutGerer = (ev: Pick<Evaluation, 'cree_par'>) => !me.impersonating && (droitsDirection || ev.cree_par === me.real_id)
+  // Évaluation ouverte : en lecture seule, ou en modification ; « courante » = ses droits (null = nouvelle évaluation)
+  const [lecture, setLecture] = useState(false)
+  const [courante, setCourante] = useState<Evaluation | null>(null)
+  const [partage, setPartage] = useState<string[] | null>(null)
   const { couleurs, colorer } = useCouleursEvaluations(me.real_id)
   // Modification d'une évaluation enregistrée : intitulé, matière, date, barème, coefficient, contrôle / examen
   const [edition, setEdition] = useState<Edition | null>(null)
@@ -147,11 +166,12 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
   const nbAbsents = Object.values(absents).filter(Boolean).length
   const invalides = evaluation ? saisies.some(([, v]) => !isValidGrade(v, evaluation.bareme)) : false
   const modification = Object.keys(existantes).length > 0
-  // Créateur de l'évaluation = auteur de sa première ligne ; lui seul (ou l'administrateur) peut la supprimer
-  const createur = Object.values(existantes).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))[0]?.cree_par
-  const peutSupprimer = modification && !me.impersonating && (me.real_role === 'admin' || createur === me.real_id)
+  // Supprimer et choisir les collègues autorisés : la créatrice et la direction seulement
+  const peutSupprimer = modification && !!courante && peutGerer(courante)
+  const peutRegler = modification && !!courante && peutModifier(courante)
 
-  function ouvrir(ev: Evaluation) {
+  function ouvrir(ev: Evaluation, enModification: boolean) {
+    setCourante(ev); setLecture(!(enModification && peutModifier(ev)))
     const ex: Record<string, Grade> = {}, v: Record<string, string> = {}, c: Record<string, string> = {}, a: Record<string, boolean> = {}
     for (const g of ev.notes) {
       ex[g.student_id] = g
@@ -194,7 +214,22 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
     } finally { setEnvoi(false) }
   }
 
-  function fermer() { setEdition(null); setEvaluation(null); setValues({}); setComments({}); setAbsents({}); setExistantes({}) }
+  function fermer() { setEdition(null); setPartage(null); setEvaluation(null); setCourante(null); setLecture(false); setValues({}); setComments({}); setAbsents({}); setExistantes({}) }
+
+  async function enregistrerPartage() {
+    if (!evaluation || partage === null) return
+    const lignes = Object.values(existantes)
+    if (!lignes.length) return
+    setEnvoi(true)
+    try {
+      await partagerEvaluation({ date: evaluation.date, matiere: evaluation.matiere, intitule: lignes[0]!.intitule ?? null }, partage)
+      if (courante) setCourante({ ...courante, co_editeurs: partage })
+      setPartage(null); haptic.success()
+      toast.show(partage.length ? `${partage.length} collègue(s) peuvent modifier cette évaluation.` : 'Vous seul(e) et la direction pouvez modifier cette évaluation.')
+    } catch (e) {
+      haptic.error(); toast.show((e as Error).message, { tone: 'error' })
+    } finally { setEnvoi(false) }
+  }
 
   async function enregistrer() {
     if (!evaluation || !roster.data) return
@@ -227,21 +262,64 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
   const notesSaisies = Object.values(existantes).map((g) => g.note).filter((n): n is number => n !== null)
   const noteMax = notesSaisies.length ? Math.max(...notesSaisies) : null
 
+  // Consultation (lecture seule)
+  if (evaluation && lecture) {
+    const parEleve = new Map(Object.values(existantes).map((g) => [g.student_id, g]))
+    return (
+      <>
+        <TopBar title={evaluation.intitule} back={`/classes/${classId}/grades`}
+          subtitle={`${evaluation.matiere} · ${libelleType(evaluation.type_eval)} · ${formatDate(evaluation.date)} · /${evaluation.bareme} · coef. ${evaluation.coefficient}`}
+          actions={courante && peutModifier(courante) ? (
+            <Button variant="ghost" size="sm" className="me-1" onClick={() => setLecture(false)}><Pencil aria-hidden size={18} />Modifier</Button>) : undefined} />
+        <div className="mx-auto max-w-2xl space-y-2 px-4 lg:mx-0 lg:px-8">
+          <p className="flex items-center gap-1.5 text-xs text-muted"><Eye aria-hidden size={14} />
+            Créée par {nomCollegue(courante?.cree_par ?? null)}{courante && !peutModifier(courante) ? ' · consultation seulement' : ''}</p>
+          <Async {...roster} onRetry={() => void roster.mutate()} skeleton={<ListSkeleton rows={8} />}>
+            {(list) => (
+              <ul className="divide-y divide-line rounded-2xl bg-surface ring-1 ring-line">
+                {list.map((e) => {
+                  const g = parEleve.get(e.id)
+                  return (
+                    <li key={e.id} className="flex items-start gap-3 px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="break-words font-medium">{e.prenom} {e.nom}</div>
+                        {g?.appreciation && <div className="text-sm text-muted">{g.appreciation}</div>}
+                      </div>
+                      <span className="shrink-0 font-semibold tabular-nums">
+                        {g?.absent ? 'abs' : g?.note != null ? `${String(g.note).replace('.', ',')} / ${evaluation.bareme}` : <span className="font-normal text-muted">—</span>}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </Async>
+        </div>
+      </>
+    )
+  }
+
   // Mode saisie
   if (evaluation) {
     return (
       <>
         <TopBar title={evaluation.intitule} back={`/classes/${classId}/grades`}
           subtitle={`${evaluation.matiere} · ${libelleType(evaluation.type_eval)} · ${formatDate(evaluation.date)} · /${evaluation.bareme} · coef. ${evaluation.coefficient}`}
-          actions={peutSupprimer ? (<>
+          actions={peutRegler ? (<>
+            {peutSupprimer && courante && (
+              <Button variant="ghost" size="sm" aria-label="Collègues autorisés à modifier" title="Collègues autorisés à modifier" disabled={envoi}
+                onClick={() => setPartage([...courante.co_editeurs])}>
+                <UserPlus aria-hidden size={18} /><span className="hidden sm:inline">Collègues{courante.co_editeurs.length ? ` (${courante.co_editeurs.length})` : ''}</span>
+              </Button>)}
             <Button variant="ghost" size="sm" aria-label="Modifier l’évaluation (intitulé, matière, date, barème, coefficient, type)" disabled={envoi}
               onClick={() => setEdition({ intitule: Object.values(existantes)[0]?.intitule ?? '', matiere: evaluation.matiere, date: evaluation.date,
                 bareme: String(evaluation.bareme).replace('.', ','), coefficient: String(evaluation.coefficient).replace('.', ','), type_eval: evaluation.type_eval ?? 'CONTROLE' })}>
               <Pencil aria-hidden size={18} /><span className="hidden sm:inline">Modifier</span>
             </Button>
-            <Button variant="ghost" size="sm" className="me-1 text-danger" aria-label="Supprimer l’évaluation" disabled={envoi} onClick={() => void supprimerEvaluation()}>
-              <Trash2 aria-hidden size={18} /><span className="hidden sm:inline">Supprimer l’évaluation</span>
-            </Button></>) : undefined} />
+            {peutSupprimer && (
+              <Button variant="ghost" size="sm" className="me-1 text-danger" aria-label="Supprimer l’évaluation" disabled={envoi} onClick={() => void supprimerEvaluation()}>
+                <Trash2 aria-hidden size={18} /><span className="hidden sm:inline">Supprimer l’évaluation</span>
+              </Button>)}</>) : undefined} />
         <div className="mx-auto lg:mx-0 max-w-2xl px-3 lg:px-8">
           <p className="mb-2 px-1 text-xs text-muted">Un champ laissé vide est enregistré « non noté ». Cochez « Abs. » pour un élève absent : « abs » sur le bulletin.</p>
           <Async {...roster} onRetry={() => void roster.mutate()} skeleton={<ListSkeleton rows={8} />}>
@@ -285,6 +363,26 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
             </form>
           )}
         </BottomSheet>
+        <BottomSheet open={partage !== null} onOpenChange={(o) => { if (!o) setPartage(null) }} title="Collègues autorisés"
+          description="Les collègues cochées peuvent modifier cette évaluation (notes, barème, coefficient…). Les autres la consultent seulement. La direction garde toujours la main.">
+          {partage !== null && (
+            <div className="space-y-3">
+              <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto rounded-2xl ring-1 ring-line">
+                {(collegues.data ?? []).filter((c) => c.id !== courante?.cree_par).map((c) => (
+                  <li key={c.id}>
+                    <label className="flex min-h-12 cursor-pointer items-center gap-3 px-3">
+                      <input type="checkbox" className="size-5 accent-[var(--color-primary)]" checked={partage.includes(c.id)}
+                        onChange={(e) => setPartage(e.target.checked ? [...partage, c.id] : partage.filter((x) => x !== c.id))} />
+                      <span>{[c.prenom, c.nom].filter(Boolean).join(' ')}</span>
+                    </label>
+                  </li>
+                ))}
+                {!collegues.data?.length && <li className="p-3 text-sm text-muted">{collegues.isLoading ? 'Chargement…' : 'Aucune collègue trouvée.'}</li>}
+              </ul>
+              <Button size="lg" block disabled={envoi} onClick={() => void enregistrerPartage()}>Enregistrer</Button>
+            </div>
+          )}
+        </BottomSheet>
       </>
     )
   }
@@ -303,23 +401,28 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
             const moy = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null
             const abs = ev.notes.filter((n) => n.absent).length
             const couleur = couleurs[ev.id]
+            const modifiable = peutModifier(ev)
             return (
               <div key={ev.key} className="relative">
-              <button type="button" onClick={() => ouvrir(ev)} className="block w-full text-start"
-                aria-label={`${ev.intitule} : compléter ou modifier les notes`}>
+              <button type="button" onClick={() => ouvrir(ev, false)} className="block w-full text-start"
+                aria-label={`${ev.intitule} : voir les notes`}>
                 <Card className="flex items-center gap-3"
                   style={couleur ? { background: `color-mix(in srgb, ${couleur} var(--mix-couleur-classe), var(--color-surface))`, borderInlineStart: `6px solid color-mix(in srgb, ${couleur} 100%, #000 18%)` } : undefined}>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{ev.intitule}</div>
                     <div className="text-sm text-muted">{ev.matiere}{ev.type_eval === 'EXAMEN' ? ' · Examen' : ''} · {formatDate(ev.date)} · /{ev.bareme} · coef. {ev.coefficient}</div>
-                    <div className="text-xs text-muted">{notes.length} noté{notes.length > 1 ? 's' : ''} sur {roster.data?.length ?? ev.notes.length}{abs ? ` · ${abs} abs.` : ''} · toucher pour compléter / modifier</div>
+                    <div className="text-xs text-muted">{notes.length} noté{notes.length > 1 ? 's' : ''} sur {roster.data?.length ?? ev.notes.length}{abs ? ` · ${abs} abs.` : ''} · par {nomCollegue(ev.cree_par)}{ev.co_editeurs.length ? ` (+${ev.co_editeurs.length})` : ''}</div>
                   </div>
                   {moy !== null && <Badge tone="primary">{t('grades.average')} {moy.toFixed(1).replace('.', ',')}/{ev.bareme}</Badge>}
-                  <span aria-hidden className="w-8 shrink-0" />
+                  <span aria-hidden className={`shrink-0 ${modifiable ? 'w-[8.75rem]' : 'w-8'}`} />
                   <ChevronRight aria-hidden size={18} className="shrink-0 text-muted rtl:rotate-180" />
                 </Card>
               </button>
-              <div className="absolute inset-y-0 end-9 flex items-center">
+              <div className="absolute inset-y-0 end-9 flex items-center gap-1">
+                {modifiable && (
+                  <Button variant="secondary" size="sm" onClick={() => ouvrir(ev, true)} aria-label={`Modifier « ${ev.intitule} »`}>
+                    <Pencil aria-hidden size={15} />Modifier
+                  </Button>)}
                 <PastilleCouleur couleur={couleur} libelle={ev.intitule} onChange={(hex) => colorer(ev.id, hex)} />
               </div>
               </div>
@@ -329,7 +432,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
       </div>
 
       <BottomSheet open={creation} onOpenChange={setCreation} title={t('grades.newEval')} description={classe.data?.nom_classe}>
-        <form noValidate className="grid grid-cols-2 gap-3" onSubmit={form.handleSubmit((v) => { setExistantes({}); setValues({}); setComments({}); setAbsents({}); setEvaluation(v); setCreation(false) })}>
+        <form noValidate className="grid grid-cols-2 gap-3" onSubmit={form.handleSubmit((v) => { setExistantes({}); setValues({}); setComments({}); setAbsents({}); setCourante(null); setLecture(false); setEvaluation(v); setCreation(false) })}>
           <div className="col-span-2">
             <TextField label={t('grades.label')} placeholder="Ex. Récitation sourate Al-Mulk" error={form.formState.errors.intitule?.message} {...form.register('intitule')} />
           </div>

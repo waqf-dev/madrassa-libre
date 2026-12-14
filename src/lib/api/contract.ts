@@ -1,6 +1,6 @@
 import type {
   ReglagesStructure,
-  AccountInput, AccountResult, AttendanceRecord, BaremeRow, ChangeRequestInput, ClassCard, Classe, ClasseInput, Creneau, Direction, Ecart, EleveTrouve, EvaluationInput, EvaluationModif, FamilleLite, Family, FamilyBalance, FamilyInput, Grade, GradeEntryInput, ImportPayload, ImportResult, InscriptionResultat, MotifEcart, NouvelEleve, OnlinePayment, OverviewStats, Parametres, Passage, Payment, PaymentInput, PendingChange, ProfEquipe, ProfileRow, ReminderHistory, ReminderRequest, ReminderResult, RollCallInput, RollCallResult, RosterEntry, Student, StudentAdmin, StudentInput, StudentLite, VirementAttendu, Groupe, PeriodeVacances, PaiementLibre, DemandeAcces, DemandeAccesInput, CompteFamille, VirementInput, VirementPermanent, Whoami, PaymentUpdate, HistoriquePaiement, SuppressionEnCours, DemandeSuppressionVue, CampagneInscription, DemandeInscription, FamillePourInscription, NoticeStatut,
+  AccountInput, AccountResult, AttendanceRecord, BaremeRow, ChangeRequestInput, ClassCard, Classe, Collegue, ClasseInput, Creneau, Direction, Ecart, EleveTrouve, EvaluationInput, EvaluationModif, FamilleLite, Family, FamilyBalance, FamilyInput, Grade, GradeEntryInput, ImportPayload, ImportResult, InscriptionResultat, MotifEcart, NouvelEleve, OnlinePayment, OverviewStats, Parametres, Passage, Payment, PaymentInput, PendingChange, ProfEquipe, ProfileRow, ReminderHistory, ReminderRequest, ReminderResult, RollCallInput, RollCallResult, RosterEntry, Student, StudentAdmin, StudentInput, StudentLite, VirementAttendu, Groupe, PeriodeVacances, PaiementLibre, DemandeAcces, DemandeAccesInput, CompteFamille, VirementInput, VirementPermanent, Whoami, PaymentUpdate, HistoriquePaiement, SuppressionEnCours, DemandeSuppressionVue, CampagneInscription, DemandeInscription, FamillePourInscription, NoticeStatut,
   Bulletin, Incident, IncidentInput, InfoManquante, Periode, StatutProf,
   AbsenceInput, AbsenceProf, CompteurPermanence, ContactProf, EdtLigne, Permanence, RolePermanence,
   FournisseurEnLigne,
@@ -64,6 +64,10 @@ export interface Api {
   listMatieresMasquees(): Promise<{ matiere: string; globale: boolean }[]>
   /** Retire (ou remet) une matière des suggestions. Renvoie 'TOUS' (admin / compte école) ou 'MOI'. */
   masquerMatiere(matiere: string, masquer: boolean): Promise<'TOUS' | 'MOI'>
+  /** Collègues autorisés à modifier une évaluation (choisis par sa créatrice ou la direction). */
+  partagerEvaluation(classId: string, ev: { date: string; matiere: string; intitule: string | null }, profs: string[]): Promise<void>
+  /** Professeurs de l'école (noms seulement). */
+  listCollegues(): Promise<Collegue[]>
 
   // Familles
   getFamily(familyId: string): Promise<Family>

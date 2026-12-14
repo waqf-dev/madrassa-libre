@@ -177,6 +177,8 @@ export interface Ecart {
   traite_par: string | null; traite_le: string | null
 }
 
+export interface Collegue { id: string; nom: string; prenom: string | null }
+
 export interface ProfEquipe { id: string; nom: string; prenom: string | null; direction: Direction | null }
 
 export interface Grade {
@@ -197,6 +199,8 @@ export interface Grade {
   type_eval?: TypeEval
   /** Professeur qui a créé la ligne (jamais modifié) */
   cree_par?: string | null
+  /** Collègues autorisés par la créatrice à modifier l'évaluation (migration 51) */
+  co_editeurs?: string[]
   created_at?: string
 }
 

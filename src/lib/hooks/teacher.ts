@@ -115,6 +115,17 @@ export function useRenameEvaluation(classId: string) {
     mutate(key, api.renameEvaluation(classId, ev, nouveau).then(() => undefined), { populateCache: false, revalidate: true })
 }
 
+export function usePartagerEvaluation(classId: string) {
+  const { mutate } = useSWRConfig()
+  const key = ['grades', useScope(), classId]
+  return (ev: { date: string; matiere: string; intitule: string | null }, profs: string[]) =>
+    mutate(key, api.partagerEvaluation(classId, ev, profs).then(() => undefined), { populateCache: false, revalidate: true })
+}
+
+export function useCollegues() {
+  return useSWR(['collegues'], () => api.listCollegues())
+}
+
 export function useMatieresMasquees() {
   const me = useSession()
   return useSWR(['matieres-masquees', me.effective_id], () => api.listMatieresMasquees())

@@ -1,5 +1,5 @@
 import { supabase } from '../supabase'
-import type { Grade } from '../types'
+import type { Collegue, Grade } from '../types'
 import type { Api } from './contract'
 import { unwrap } from './client'
 
@@ -10,7 +10,7 @@ const toGrade = (r: Record<string, unknown>): Grade => ({
   coefficient: Number(r.coefficient),
 })
 
-export const gradesApi: Pick<Api, 'getClassGrades' | 'submitGrades' | 'getChildrenGrades' | 'deleteEvaluation' | 'renameEvaluation' | 'listMatieresMasquees' | 'masquerMatiere'> = {
+export const gradesApi: Pick<Api, 'getClassGrades' | 'submitGrades' | 'getChildrenGrades' | 'deleteEvaluation' | 'renameEvaluation' | 'listMatieresMasquees' | 'masquerMatiere' | 'partagerEvaluation' | 'listCollegues'> = {
   async getClassGrades(classId) {
     const rows = (await unwrap(
       supabase.from('grades').select('*').eq('class_id', classId).order('date', { ascending: false }),
@@ -51,6 +51,14 @@ export const gradesApi: Pick<Api, 'getClassGrades' | 'submitGrades' | 'getChildr
 
   async masquerMatiere(matiere, masquer) {
     return (await unwrap(supabase.rpc('masquer_matiere', { p_matiere: matiere, p_masquer: masquer }))) as 'TOUS' | 'MOI'
+  },
+
+  async partagerEvaluation(classId, ev, profs) {
+    await unwrap(supabase.rpc('partager_evaluation', { p_class: classId, p_date: ev.date, p_matiere: ev.matiere, p_intitule: ev.intitule, p_profs: profs }))
+  },
+
+  async listCollegues() {
+    return (await unwrap(supabase.rpc('collegues_professeurs'))) as Collegue[]
   },
 
   async getChildrenGrades() {

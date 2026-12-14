@@ -294,6 +294,14 @@ export const mockApi: Api = {
     return latence(undefined, 300)
   },
   listMatieresMasquees: () => latence([...matieresMasqueesDemo]),
+  async partagerEvaluation(classId, ev, profs) {
+    assertWrite('professeur', 'admin')
+    for (const g of db.grades) {
+      if (g.class_id === classId && g.date === ev.date && g.matiere === ev.matiere && (g.intitule ?? null) === ev.intitule) g.co_editeurs = [...profs]
+    }
+    return latence(undefined, 300)
+  },
+  listCollegues: () => latence(db.profiles.filter((p) => p.role === 'professeur' && p.actif).map((p) => ({ id: p.id, nom: p.nom, prenom: p.prenom ?? null }))),
   async masquerMatiere(matiere, masquer) {
     const i = matieresMasqueesDemo.findIndex((m) => m.matiere.toLowerCase() === matiere.toLowerCase())
     if (masquer && i < 0) matieresMasqueesDemo.push({ matiere, globale: false })

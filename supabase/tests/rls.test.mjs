@@ -1201,12 +1201,12 @@ await refuse('pas de note pour un élève absent', () =>
 console.log('\nSuppression d\'une évaluation et matières retirées (migrations 40-41)')
 {
   await as(U.prof, `insert into grades (student_id, class_id, matiere, intitule, note) values ('${S.a2}','${C.c2}','Lecture','Erreur',5)`)
-  await as(U.prof2, `update grades set note = 6 where intitule = 'Erreur'`)
+  await as(P.p5, `update grades set note = 6 where intitule = 'Erreur'`)
   await ok('le créateur reste le même après modification par un autre professeur', async () =>
     (await db.query(`select cree_par from grades where intitule = 'Erreur'`)).rows[0].cree_par === U.prof)
   await refuse('un autre professeur ne supprime pas l\'évaluation', () =>
-    as(U.prof2, `select supprimer_evaluation('${C.c2}', current_date, 'Lecture', 'Erreur')`))
-  await ok('ni ligne à ligne', async () => n(await as(U.prof2, `delete from grades where intitule = 'Erreur' returning *`)) === 0)
+    as(P.p5, `select supprimer_evaluation('${C.c2}', current_date, 'Lecture', 'Erreur')`))
+  await ok('ni ligne à ligne', async () => n(await as(P.p5, `delete from grades where intitule = 'Erreur' returning *`)) === 0)
   await ok('le professeur qui l\'a créée la supprime', async () =>
     (await as(U.prof, `select supprimer_evaluation('${C.c2}', current_date, 'Lecture', 'Erreur') n`)).rows[0].n === 1
     && n(await db.query(`select * from grades where intitule = 'Erreur'`)) === 0)
@@ -1217,7 +1217,7 @@ console.log('\nSuppression d\'une évaluation et matières retirées (migrations
   // Migration 46 : renommer une évaluation (notes conservées)
   await as(U.prof, `insert into grades (student_id, class_id, matiere, intitule, note) values ('${S.a2}','${C.c2}','Lecture','Renommer',7)`)
   await refuse('un autre professeur ne renomme pas l\'évaluation', () =>
-    as(U.prof2, `select modifier_evaluation('${C.c2}', current_date, 'Lecture', 'Renommer', 'X', 'Lecture', current_date)`))
+    as(P.p5, `select modifier_evaluation('${C.c2}', current_date, 'Lecture', 'Renommer', 'X', 'Lecture', current_date)`))
   await ok('le créateur renomme intitulé et matière, la note reste', async () => {
     const r = (await as(U.prof, `select modifier_evaluation('${C.c2}', current_date, 'Lecture', 'Renommer', ' Dictée 1 ', 'Écriture', current_date) n`)).rows[0].n
     const g = (await db.query(`select * from grades where intitule = 'Dictée 1'`)).rows
@@ -1250,6 +1250,47 @@ console.log('\nSuppression d\'une évaluation et matières retirées (migrations
   await ok('retirer une matière ne supprime ni notes ni évaluations', async () => (await notesLecture()) === avant && avant > 0)
   await ok('la remettre', async () => { await as(U.prof2, `select masquer_matiere('Lecture', false)`); return n(await as(U.prof2, `select * from matieres_masquees where matiere = 'Lecture'`)) === 0 })
   await refuse('pas d\'écriture directe dans la table', () => as(U.prof, `insert into matieres_masquees (matiere) values ('X')`))
+}
+
+console.log('\nDroits sur une évaluation : créatrice, collègues autorisés, direction (migration 51)')
+{
+  await as(P.p5, `insert into grades (student_id, class_id, matiere, intitule, note, bareme) values ('${S.a2}','${C.c2}','Doua','Droits',7,10)`)
+  const note = async () => Number((await db.query(`select note from grades where intitule = 'Droits'`)).rows[0].note)
+  await ok('une collègue non autorisée ne modifie pas la note', async () => { await as(P.p6, `update grades set note = 2 where intitule = 'Droits'`); return (await note()) === 7 })
+  await ok('mais elle la voit (lecture seule)', async () => n(await as(P.p6, `select * from grades where intitule = 'Droits'`)) === 1)
+  await refuse('ni n\'ajoute de ligne à son évaluation', () => as(P.p6, `insert into grades (student_id, class_id, matiere, intitule, note) values ('${S.a1}','${C.c2}','Doua','Droits',5)`))
+  await refuse('ni ne change son barème', () => as(P.p6, `select modifier_evaluation('${C.c2}', current_date, 'Doua', 'Droits', 'Droits', 'Doua', current_date, 20, null, null)`))
+  await refuse('ni ne s\'autorise elle-même', () => as(P.p6, `select partager_evaluation('${C.c2}', current_date, 'Doua', 'Droits', array['${P.p6}']::uuid[])`))
+  await ok('la créatrice autorise sa collègue', async () =>
+    (await as(P.p5, `select partager_evaluation('${C.c2}', current_date, 'Doua', 'Droits', array['${P.p6}']::uuid[]) n`)).rows[0].n === 1)
+  await ok('la collègue autorisée modifie la note et le barème', async () => {
+    await as(P.p6, `update grades set note = 8 where intitule = 'Droits'`)
+    await as(P.p6, `select modifier_evaluation('${C.c2}', current_date, 'Doua', 'Droits', 'Droits', 'Doua', current_date, 20, null, null)`)
+    const g = (await db.query(`select * from grades where intitule = 'Droits'`)).rows[0]
+    return Number(g.note) === 8 && Number(g.bareme) === 20 && g.cree_par === P.p5
+  })
+  await ok('une ligne ajoutée par la collègue reste à la créatrice, avec le même barème', async () => {
+    await as(P.p6, `insert into grades (student_id, class_id, matiere, intitule, note, bareme) values ('${S.a1}','${C.c2}','Doua','Droits',5,10)`)
+    const g = (await db.query(`select * from grades where intitule = 'Droits' and student_id = '${S.a1}'`)).rows[0]
+    return g.cree_par === P.p5 && Number(g.bareme) === 20 && g.co_editeurs.includes(P.p6)
+  })
+  await ok('la collègue autorisée ne change pas la liste des autorisés en direct', async () => {
+    await as(P.p6, `update grades set co_editeurs = '{}' where intitule = 'Droits'`)
+    return n(await db.query(`select * from grades where intitule = 'Droits' and '${P.p6}' = any(co_editeurs)`)) === 2
+  })
+  await refuse('la collègue autorisée ne supprime pas l\'évaluation', () => as(P.p6, `select supprimer_evaluation('${C.c2}', current_date, 'Doua', 'Droits')`))
+  await ok('la créatrice retire l\'autorisation', async () => {
+    await as(P.p5, `select partager_evaluation('${C.c2}', current_date, 'Doua', 'Droits', '{}'::uuid[])`)
+    await as(P.p6, `update grades set note = 1 where intitule = 'Droits'`)
+    return n(await db.query(`select * from grades where intitule = 'Droits' and note = 1`)) === 0
+  })
+  await ok('la direction modifie toujours', async () => {
+    await as(U.prof, `update grades set note = 9 where intitule = 'Droits' and student_id = '${S.a2}'`)
+    return n(await db.query(`select * from grades where intitule = 'Droits' and note = 9`)) === 1
+  })
+  await ok('tout professeur voit la liste des collègues', async () => n(await as(P.p6, 'select * from collegues_professeurs()')) >= 3)
+  await ok('la direction supprime l\'évaluation d\'une collègue', async () =>
+    (await as(U.prof2, `select supprimer_evaluation('${C.c2}', current_date, 'Doua', 'Droits') n`)).rows[0].n === 2)
 }
 
 console.log('\nDouble authentification (admin / secrétariat)')
