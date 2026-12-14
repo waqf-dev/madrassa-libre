@@ -10,34 +10,65 @@ import { formatDate } from '../../lib/format'
 import { genreClass } from '../../lib/genre'
 import { imprimer } from '../../lib/native/print'
 import { useParametres, useSession } from '../../lib/hooks/session'
-import { useClass, useClassGrades, useClassRoster, useNomClasse } from '../../lib/hooks/teacher'
+import { useClass, useClassAttendanceHistory, useClassGrades, useClassRoster, useNomClasse } from '../../lib/hooks/teacher'
+import { anneesHegire, echelleBulletin, ligneDeMatiere, lignesModele, type LigneModele } from '../../lib/bulletin'
 import { LIBELLE_PERIODE, bornesPeriode, periodeCourante, useBulletins } from '../../lib/hooks/vieEleve'
 import { normaliser } from '../../lib/search'
 import type { Bulletin, Grade, Periode, RosterEntry } from '../../lib/types'
 import { Users } from 'lucide-react'
 
-interface Ligne { matiere: string; moyenne: number | null; nb: number; abs: boolean }
+interface Cellules { cc: number | null; ex: number | null; moy: number | null; abs: boolean; nb: number }
+interface Ligne extends Cellules { cle: string; ar: string; fr: string }
+interface Calcul { lignes: Ligne[]; total: Cellules }
 
-/** Moyenne /20 par matière (notes ramenées sur 20, pondérées par le coefficient). */
-function moyennes(grades: Grade[], studentId: string, matieres: string[]): Ligne[] {
-  return matieres.map((m) => {
-    const g = grades.filter((x) => x.student_id === studentId && x.matiere === m && x.note !== null)
-    const coef = g.reduce((s, x) => s + (x.coefficient || 1), 0)
-    const moy = coef ? g.reduce((s, x) => s + ((x.note! / (x.bareme || 20)) * 20) * (x.coefficient || 1), 0) / coef : null
-    // « abs » : aucune note dans la matière et absent à au moins une évaluation
-    const abs = moy === null && grades.some((x) => x.student_id === studentId && x.matiere === m && x.absent)
-    return { matiere: m, moyenne: moy === null ? null : Math.round(moy * 100) / 100, nb: g.length, abs }
-  })
+const arrondi = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100)
+const moyenne = (v: (number | null)[]) => { const x = v.filter((n): n is number => n !== null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null }
+
+/** Moyenne pondérée par les coefficients, notes ramenées sur l'échelle du bulletin (10 ou 20). */
+function moyPonderee(g: Grade[], echelle: number) {
+  const coef = g.reduce((s, x) => s + (x.coefficient || 1), 0)
+  return coef ? g.reduce((s, x) => s + (x.note! / (x.bareme || 20)) * echelle * (x.coefficient || 1), 0) / coef : null
 }
-const generale = (l: Ligne[]) => {
-  const v = l.filter((x) => x.moyenne !== null)
-  return v.length ? Math.round((v.reduce((s, x) => s + x.moyenne!, 0) / v.length) * 100) / 100 : null
-}
-const note20 = (n: number | null, abs = false) => (n === null ? (abs ? 'abs' : '—') : `${n.toFixed(2).replace('.', ',')} / 20`)
 
 /**
- * Bulletins d'une classe, par trimestre : moyennes calculées depuis les notes saisies, appréciation par matière
- * et appréciation générale par l'enseignante. Impression (ou PDF) de tous les bulletins de la classe d'un coup.
+ * Lignes du bulletin pour un élève : contrôle continu, examen, moyenne (= moyenne des deux, ou celle qui existe).
+ * Les lignes du modèle papier viennent d'abord ; les matières qui n'y correspondent pas sont ajoutées dessous.
+ */
+function calculer(grades: Grade[], studentId: string, modele: LigneModele[], autres: string[], echelle: number): Calcul {
+  const lignes: Ligne[] = [...modele.map((l) => ({ cle: l.cle, ar: l.ar, fr: l.fr })), ...autres.map((m) => ({ cle: `autre:${m}`, ar: '', fr: m }))]
+    .map((l) => {
+      const toutes = grades.filter((x) => x.student_id === studentId
+        && (l.cle.startsWith('autre:') ? normaliser(x.matiere) === normaliser(l.fr) : ligneDeMatiere(x.matiere, modele) === l.cle))
+      const notees = toutes.filter((x) => x.note !== null)
+      const cc = arrondi(moyPonderee(notees.filter((x) => x.type_eval !== 'EXAMEN'), echelle))
+      const ex = arrondi(moyPonderee(notees.filter((x) => x.type_eval === 'EXAMEN'), echelle))
+      // « abs » : aucune note dans la matière et absent à au moins une évaluation
+      return { ...l, cc, ex, moy: arrondi(moyenne([cc, ex])), nb: notees.length, abs: !notees.length && toutes.some((x) => x.absent) }
+    })
+  const total = { cc: arrondi(moyenne(lignes.map((l) => l.cc))), ex: arrondi(moyenne(lignes.map((l) => l.ex))), moy: arrondi(moyenne(lignes.map((l) => l.moy))), abs: false, nb: 0 }
+  return { lignes, total }
+}
+
+const fmt = (n: number | null, abs = false) => (n === null ? (abs ? 'abs' : '') : n.toFixed(2).replace('.', ',').replace(/,00$/, ''))
+const surEchelle = (n: number | null, e: number) => (n === null ? '—' : `${fmt(n)} / ${e}`)
+const rang = (r: number, genre?: 'F' | 'M' | null) => (r === 1 ? (genre === 'F' ? '1re' : '1er') : `${r}e`)
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+function moisPeriode(debut: string, fin: string) {
+  const out: string[] = []
+  let [a, m] = debut.split('-').map(Number) as [number, number]
+  const [af, mf] = fin.split('-').map(Number) as [number, number]
+  while (a < af || (a === af && m <= mf)) { out.push(MOIS[m - 1]!); m++; if (m > 12) { m = 1; a++ } }
+  // Pas de cours en juillet / août
+  return out.filter((x) => x !== 'juillet' && x !== 'août').join(' / ')
+}
+const TITRE = { fontFamily: 'Rockwell, "Roboto Slab", "Rockwell Extra Bold", Georgia, serif', fontWeight: 800, letterSpacing: '0.02em' } as const
+const ARABE = { fontFamily: 'Amiri, "Noto Naskh Arabic", "Traditional Arabic", "Times New Roman", serif' } as const
+const couleurs = { printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as const
+
+/**
+ * Bulletins d'une classe, par trimestre, d'après les modèles papier : petits sur 10, grands sur 20.
+ * Contrôle continu / examen / moyenne par matière, classement, jours de présence, observation du professeur.
+ * Impression (ou PDF) de tous les bulletins de la classe d'un coup.
  */
 export default function BulletinsPage() {
   const { classId = '' } = useParams()
@@ -54,16 +85,42 @@ export default function BulletinsPage() {
   const [seul, setSeul] = useState<string | null>(null)
 
   const [debut, fin] = p ? bornesPeriode(p.annee_courante, periode) : ['0000', '9999']
+  const presences = useClassAttendanceHistory(classId, debut, fin)
+  const groupe = classe.data?.groupe
+  const petits = groupe === 'PETITS'
+  const echelle = echelleBulletin(groupe)
+  const modele = useMemo(() => lignesModele(groupe), [groupe])
   const notes = useMemo(() => (grades.data ?? []).filter((g) => g.date >= debut && g.date <= fin), [grades.data, debut, fin])
-  const matieres = useMemo(() => {
+  // Matières saisies qui ne correspondent à aucune ligne du modèle : ajoutées sous les lignes du modèle
+  const autres = useMemo(() => {
     const vus = new Map<string, string>()
-    for (const m of [...notes.map((g) => g.matiere), ...(bulletins.data ?? []).flatMap((b) => Object.keys(b.appreciations))]) {
-      if (!vus.has(normaliser(m))) vus.set(normaliser(m), m)
-    }
+    for (const g of notes) if (!ligneDeMatiere(g.matiere, modele) && !vus.has(normaliser(g.matiere))) vus.set(normaliser(g.matiere), g.matiere)
     return [...vus.values()].sort((a, b) => a.localeCompare(b, 'fr'))
-  }, [notes, bulletins.data])
+  }, [notes, modele])
+  const calculs = useMemo(() => new Map((roster.data ?? []).map((e) => [e.id, calculer(notes, e.id, modele, autres, echelle)])), [roster.data, notes, modele, autres, echelle])
+  // Classement sur la moyenne générale (ex aequo : même rang)
+  const classement = useMemo(() => {
+    const moys = [...calculs.entries()].filter(([, c]) => c.total.moy !== null).map(([id, c]) => [id, c.total.moy!] as const)
+    return new Map(moys.map(([id, m]) => [id, { rang: 1 + moys.filter(([, x]) => x > m).length, sur: moys.length }]))
+  }, [calculs])
+  const moyClasse = useMemo(() => {
+    const t = [...calculs.values()].map((c) => c.total)
+    return { cc: arrondi(moyenne(t.map((x) => x.cc))), ex: arrondi(moyenne(t.map((x) => x.ex))), moy: arrondi(moyenne(t.map((x) => x.moy))) }
+  }, [calculs])
+  // Jours de présence : demi-journées où l'élève est présent ou en retard (chaque date comptée une fois)
+  const jours = useMemo(() => {
+    const parEleve = new Map<string, Set<string>>(), cours = new Set<string>()
+    for (const a of presences.data ?? []) {
+      cours.add(a.date_seance)
+      if (a.statut === 'PRESENT' || a.statut === 'RETARD') {
+        const set = parEleve.get(a.student_id) ?? new Set<string>(); set.add(a.date_seance); parEleve.set(a.student_id, set)
+      }
+    }
+    return { parEleve: (id: string) => parEleve.get(id)?.size ?? 0, total: cours.size }
+  }, [presences.data])
   const parEleve = useMemo(() => new Map((bulletins.data ?? []).map((b) => [b.student_id, b])), [bulletins.data])
   const nomOfficiel = classe.data?.nom_classe ?? ''
+  const hegire = p ? anneesHegire(p.annee_courante) : null
 
   async function imprimerTout(id: string | null) {
     setSeul(id)
@@ -80,8 +137,9 @@ export default function BulletinsPage() {
         <Segmented label="Trimestre" value={periode} onChange={setPeriode} className="w-full"
           options={(['T1', 'T2', 'T3'] as const).map((x) => ({ value: x, label: LIBELLE_PERIODE[x] }))} />
         <p className="text-xs text-muted">
-          Moyennes calculées avec les notes du {formatDate(debut)} au {formatDate(fin)} ({notes.length} note(s)).
-          Écrivez une appréciation par matière et une appréciation générale, puis « Imprimer la classe » (ou « Enregistrer en PDF »).
+          Bulletin {petits ? 'des petits, sur 10' : 'des grands, sur 20'} : notes du {formatDate(debut)} au {formatDate(fin)} ({notes.length} note(s)),
+          ramenées sur {echelle}. Moyenne d’une matière = moyenne du contrôle continu et de l’examen (ou de celui qui existe).
+          Écrivez l’observation du professeur, puis « Imprimer la classe » (ou « Enregistrer en PDF »).
         </p>
         <Async data={roster.data} error={roster.error ?? grades.error ?? bulletins.error} isLoading={roster.isLoading || grades.isLoading || bulletins.isLoading}
           onRetry={() => { void roster.mutate(); void grades.mutate(); void bulletins.mutate() }} skeleton={<ListSkeleton rows={6} />}
@@ -89,8 +147,8 @@ export default function BulletinsPage() {
           {(liste) => (
             <ul className="space-y-2">
               {liste.map((e) => (
-                <EleveBulletin key={`${e.id}-${periode}`} eleve={e} classId={classId} periode={periode} matieres={matieres}
-                  lignes={moyennes(notes, e.id, matieres)} bulletin={parEleve.get(e.id)} ouvert={ouvert === e.id}
+                <EleveBulletin key={`${e.id}-${periode}`} eleve={e} classId={classId} periode={periode} echelle={echelle}
+                  calcul={calculs.get(e.id)!} rang={classement.get(e.id)} bulletin={parEleve.get(e.id)} ouvert={ouvert === e.id}
                   onToggle={() => setOuvert(ouvert === e.id ? null : e.id)} lectureSeule={me.impersonating}
                   onSave={async (b) => { await bulletins.enregistrer(b); toast.show(`Bulletin de ${e.prenom} enregistré.`) }}
                   onPrint={() => void imprimerTout(e.id)} />
@@ -100,55 +158,84 @@ export default function BulletinsPage() {
         </Async>
       </div>
 
-      {/* Zone imprimée : une page A4 par élève */}
+      {/* Zone imprimée : une page A4 par élève, d'après les modèles papier */}
       <div className="bulletins-print hidden print:block">
         {(roster.data ?? []).filter((e) => !seul || e.id === seul).map((e) => {
-          const lignes = moyennes(notes, e.id, matieres)
+          const c = calculs.get(e.id) ?? calculer(notes, e.id, modele, autres, echelle)
           const b = parEleve.get(e.id)
+          const r = classement.get(e.id)
+          const cellule = 'border border-[#555] px-2 py-1 text-center align-middle'
           return (
-            <article key={e.id} className="bulletin-a4 flex min-h-[297mm] w-[210mm] flex-col bg-white p-[12mm] text-[11pt] leading-snug text-black"
-              style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif' }}>
-              <header className="mb-4 flex items-center justify-between gap-4 border-b-2 border-[#21a04a] pb-3">
-                {p?.logo_url ? <img src={p.logo_url} alt="" className="h-[20mm] w-auto" /> : <span className="text-[14pt] font-bold">{p?.nom_etablissement}</span>}
-                <div className="text-end">
-                  <h1 className="text-[18pt] font-bold text-[#21a04a]">Bulletin – {LIBELLE_PERIODE[periode]}</h1>
-                  <p>Année scolaire {p?.annee_courante}</p>
+            <article key={e.id} className="bulletin-a4 flex h-[297mm] w-[210mm] flex-col bg-white p-[8mm] text-[10.5pt] leading-snug text-[#333]"
+              style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif', ...couleurs }}>
+              <div className="flex flex-1 flex-col border-2 border-dashed border-[#6b7f99] px-[6mm] py-[5mm]">
+                <header className="flex items-stretch justify-between gap-6">
+                  <div className="flex flex-1 items-center justify-center rounded-md border border-[#7a8a99] px-4 py-3 text-[16pt] uppercase shadow-[3px_3px_0_#9aa]"
+                    style={{ ...TITRE, background: '#bfe3ea' }}>{p?.nom_etablissement}</div>
+                  <div className="flex w-[62mm] items-center justify-center rounded-md border border-[#7a8a99] px-4 py-1 text-[26pt] shadow-[3px_3px_0_#9aa]"
+                    dir="rtl" lang="ar" style={{ ...ARABE, background: petits ? '#dfe9a8' : '#f2f2ee' }}>مدرسة</div>
+                </header>
+                <h1 className="mt-4 text-center text-[15pt] uppercase" style={TITRE}>
+                  {petits ? 'Bulletin annuel' : 'Bulletin semi-annuel'} {hegire ? `${hegire} ` : ''}({p?.annee_courante.replace('-', ' - ')})
+                </h1>
+                <div className="mt-4 flex items-start justify-between gap-6">
+                  <table className="text-[12pt]" style={TITRE}><tbody>
+                    {[['NOM', e.nom.toUpperCase()], ['PRÉNOM', e.prenom], ['CLASSE', nomOfficiel]].map(([k, v]) => (
+                      <tr key={k}><td className="py-2 pe-3 align-bottom">{k} :</td>
+                        <td className="min-w-[70mm] border-b border-dotted border-[#555] py-2 align-bottom text-[13pt] font-bold text-black" style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif' }}>{v}</td></tr>
+                    ))}
+                  </tbody></table>
+                  <div className="mt-3 rounded-md border border-[#7a8a99] bg-[#e6e8ef] px-4 py-3 text-[12pt] shadow-[3px_3px_0_#9aa]" style={TITRE}>
+                    CLASSEMENT <span className="ms-2 text-[13pt] text-black" style={{ fontFamily: 'Calibri, Carlito, Arial, sans-serif' }}>
+                      {r ? `${rang(r.rang, e.genre)} / ${r.sur}` : '……'}</span>
+                  </div>
                 </div>
-              </header>
-              <table className="mb-4 w-full text-[11pt]"><tbody>
-                <tr><td className="w-[35mm] font-bold">Élève</td><td className="text-[14pt] font-bold">{e.prenom} {e.nom}</td></tr>
-                <tr><td className="font-bold">Classe</td><td>{nomOfficiel}</td></tr>
-                {e.date_naissance && <tr><td className="font-bold">Né(e) le</td><td>{formatDate(e.date_naissance)}</td></tr>}
-              </tbody></table>
-              <table className="w-full border-collapse text-[10.5pt]">
-                <thead><tr className="bg-[#21a04a] text-white" style={{ printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
-                  <th className="border border-black px-2 py-1 text-start">Matière</th>
-                  <th className="w-[28mm] border border-black px-2 py-1">Moyenne</th>
-                  <th className="border border-black px-2 py-1 text-start">Appréciation</th>
-                </tr></thead>
-                <tbody>
-                  {lignes.map((l) => (
-                    <tr key={l.matiere}>
-                      <td className="border border-black px-2 py-1.5 align-top font-semibold">{l.matiere}</td>
-                      <td className="border border-black px-2 py-1.5 text-center align-top">{note20(l.moyenne, l.abs)}</td>
-                      <td className="border border-black px-2 py-1.5 align-top">{b?.appreciations[l.matiere] ?? ''}</td>
+                <div className="mt-4 flex items-end justify-between border-b-4 border-double border-[#d9a5b3] pb-1">
+                  <span className="text-[11pt] uppercase" style={TITRE}>Bulletin du {LIBELLE_PERIODE[periode]}</span>
+                  <span className="text-[13pt] text-[#a52a3a]" style={TITRE}>MOYENNE : <span className="mx-2 text-black">{fmt(c.total.moy) || '……'}</span>/ {echelle}</span>
+                </div>
+                <table className="mt-2 w-full border-collapse text-[10.5pt]">
+                  <thead><tr className="font-bold">
+                    <th className={`${cellule} w-[44mm] text-[19pt] font-normal`} dir="rtl" lang="ar" style={ARABE}>مادة</th>
+                    <th className={`${cellule} w-[42mm]`}>DISCIPLINE</th>
+                    <th className={cellule}>Contrôle continu</th>
+                    <th className={cellule}>Examen</th>
+                    <th className={`${cellule} text-[#a52a3a]`}>Moyenne</th>
+                  </tr></thead>
+                  <tbody>
+                    {c.lignes.map((l) => (
+                      <tr key={l.cle} className="h-[11mm]">
+                        <td className={`${cellule} text-[18pt] leading-none`} dir="rtl" lang="ar" style={ARABE}>{l.ar}</td>
+                        <td className={`${cellule} ${l.fr.length > 18 ? 'text-[9pt] font-semibold' : 'uppercase'}`}>{l.fr}</td>
+                        <td className={cellule}>{fmt(l.cc, l.abs)}</td>
+                        <td className={cellule}>{fmt(l.ex, l.abs)}</td>
+                        <td className={`${cellule} font-bold`}>{fmt(l.moy, l.abs)}</td>
+                      </tr>
+                    ))}
+                    <tr className="h-[12mm] font-bold">
+                      <td colSpan={2} className={`${cellule} text-[12pt]`}>{petits ? 'MOYENNE DE L’ÉLÈVE' : 'MOYENNE DE LA CLASSE'}</td>
+                      <td className={cellule}>{fmt(petits ? c.total.cc : moyClasse.cc)}</td>
+                      <td className={cellule}>{fmt(petits ? c.total.ex : moyClasse.ex)}</td>
+                      <td className={cellule}>{fmt(petits ? c.total.moy : moyClasse.moy)}</td>
                     </tr>
-                  ))}
-                  {lignes.length === 0 && <tr><td colSpan={3} className="border border-black px-2 py-3 text-center italic">Aucune note ce trimestre</td></tr>}
-                  <tr className="font-bold"><td className="border border-black px-2 py-1.5">Moyenne générale</td><td className="border border-black px-2 py-1.5 text-center">{note20(generale(lignes))}</td><td className="border border-black" /></tr>
-                </tbody>
-              </table>
-              <section className="mt-4 min-h-[35mm] rounded border border-black p-2">
-                <h2 className="font-bold">Appréciation générale</h2>
-                <p className="mt-1 whitespace-pre-line">{b?.appreciation_generale ?? ''}</p>
-              </section>
-              <div className="mt-6 grid grid-cols-3 gap-4 text-[10pt]">
-                {['L’enseignant(e)', 'La direction', 'Signature des parents'].map((x) => <div key={x} className="h-[25mm] border-t border-black pt-1 text-center">{x}</div>)}
+                    <tr className="h-[13mm]">
+                      <td colSpan={2} className={`${cellule} text-[9.5pt] uppercase`}>
+                        Nombre de jours de présence{petits && <span className="block normal-case">{moisPeriode(debut, fin)}</span>}
+                      </td>
+                      <td colSpan={3} className={`${cellule} text-[12pt] font-bold`}>{jours.total ? `${jours.parEleve(e.id)} / ${jours.total}` : ''}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <section className="mt-3 border-t border-[#555] pt-2">
+                  <h2 className="text-[11pt] font-bold">OBSERVATION DU PROFESSEUR :</h2>
+                  <div className="relative mt-1 min-h-[21mm]">
+                    {[0, 1, 2].map((i) => <div key={i} aria-hidden className="absolute inset-x-0 border-b border-dotted border-[#777]" style={{ top: `${(i + 1) * 7}mm` }} />)}
+                    <p className="relative whitespace-pre-line text-[11pt] leading-[7mm] text-black">{b?.appreciation_generale ?? ''}</p>
+                  </div>
+                </section>
+                <div className="mt-3 border-t border-[#555] pt-2 text-center text-[10.5pt] font-semibold">SIGNATURE DES PROFESSEURS</div>
+                {!petits && <div className="mt-[18mm] text-center text-[10.5pt] font-semibold">SIGNATURE DES PARENTS</div>}
               </div>
-              <footer className="mt-auto text-center font-serif text-[9.5pt]">
-                <p>{[p?.nom_etablissement, p?.nom_association].filter(Boolean).join(' / ')}</p>
-                <p>{[p?.adresse, p?.telephone_contact, p?.email_contact].filter(Boolean).join(' · ')}</p>
-              </footer>
             </article>
           )
         })}
@@ -157,38 +244,42 @@ export default function BulletinsPage() {
   )
 }
 
-function EleveBulletin({ eleve, classId, periode, matieres, lignes, bulletin, ouvert, onToggle, onSave, onPrint, lectureSeule }: {
-  eleve: RosterEntry; classId: string; periode: Periode; matieres: string[]; lignes: Ligne[]; bulletin?: Bulletin
+function EleveBulletin({ eleve, classId, periode, echelle, calcul, rang: r, bulletin, ouvert, onToggle, onSave, onPrint, lectureSeule }: {
+  eleve: RosterEntry; classId: string; periode: Periode; echelle: number; calcul: Calcul; rang?: { rang: number; sur: number }; bulletin?: Bulletin
   ouvert: boolean; onToggle: () => void; onSave: (b: Bulletin) => Promise<void>; onPrint: () => void; lectureSeule: boolean
 }) {
-  const [app, setApp] = useState<Record<string, string>>(bulletin?.appreciations ?? {})
   const [gen, setGen] = useState(bulletin?.appreciation_generale ?? '')
   const [envoi, setEnvoi] = useState(false)
-  useEffect(() => { setApp(bulletin?.appreciations ?? {}); setGen(bulletin?.appreciation_generale ?? '') }, [bulletin])
-  const modifie = JSON.stringify(app) !== JSON.stringify(bulletin?.appreciations ?? {}) || gen !== (bulletin?.appreciation_generale ?? '')
+  useEffect(() => { setGen(bulletin?.appreciation_generale ?? '') }, [bulletin])
+  const modifie = gen !== (bulletin?.appreciation_generale ?? '')
   const rempli = !!bulletin?.appreciation_generale
-  const moy = generale(lignes)
+  const notees = calcul.lignes.filter((l) => l.nb || l.abs)
   return (
     <li className="rounded-2xl bg-surface ring-1 ring-line">
       <button type="button" onClick={onToggle} aria-expanded={ouvert} className="pressable flex w-full items-center gap-3 p-3 text-start">
         <span className={`min-w-0 flex-1 break-words font-semibold ${genreClass(eleve.genre)}`}>{eleve.prenom} {eleve.nom}</span>
-        <span className="text-sm tabular-nums text-muted">{note20(moy)}</span>
+        <span className="text-sm tabular-nums text-muted">{surEchelle(calcul.total.moy, echelle)}{r ? ` · ${rang(r.rang, eleve.genre)}` : ''}</span>
         <span className={`rounded-md px-1.5 text-xs ${rempli ? 'bg-success-soft text-success' : 'bg-surface-2 text-muted'}`}>{rempli ? 'Rempli' : 'À remplir'}</span>
         <ChevronDown aria-hidden size={18} className={`text-muted transition-transform ${ouvert ? 'rotate-180' : ''}`} />
       </button>
       {ouvert && (
         <div className="space-y-3 border-t border-line p-3">
-          {matieres.length === 0 && <p className="text-sm text-muted">Aucune note ce trimestre : seule l’appréciation générale figurera sur le bulletin.</p>}
-          {lignes.map((l) => (
-            <label key={l.matiere} className="block text-sm">
-              <span className="mb-1 flex justify-between gap-2 font-semibold"><span>{l.matiere}</span><span className="font-normal text-muted">{note20(l.moyenne, l.abs)} · {l.nb} note(s)</span></span>
-              <textarea rows={2} maxLength={300} value={app[l.matiere] ?? ''} disabled={lectureSeule}
-                onChange={(ev) => setApp({ ...app, [l.matiere]: ev.target.value })} placeholder="Appréciation (facultatif)"
-                className="w-full rounded-xl bg-surface-2 p-2 ring-1 ring-line" />
-            </label>
-          ))}
+          {notees.length === 0
+            ? <p className="text-sm text-muted">Aucune note ce trimestre : le bulletin sera imprimé avec des cases vides.</p>
+            : (
+              <table className="w-full text-sm">
+                <thead><tr className="text-xs text-muted"><th className="text-start font-normal">Matière</th><th className="font-normal">Contrôle</th><th className="font-normal">Examen</th><th className="font-normal">Moy. /{echelle}</th></tr></thead>
+                <tbody>{notees.map((l) => (
+                  <tr key={l.cle} className="border-t border-line">
+                    <td className="py-1 pe-2">{l.fr}</td>
+                    <td className="text-center tabular-nums">{fmt(l.cc, l.abs) || '—'}</td>
+                    <td className="text-center tabular-nums">{fmt(l.ex, l.abs) || '—'}</td>
+                    <td className="text-center font-semibold tabular-nums">{fmt(l.moy, l.abs) || '—'}</td>
+                  </tr>))}
+                </tbody>
+              </table>)}
           <label className="block text-sm">
-            <span className="mb-1 block font-semibold">Appréciation générale</span>
+            <span className="mb-1 block font-semibold">Observation du professeur</span>
             <textarea rows={3} maxLength={1500} value={gen} disabled={lectureSeule} onChange={(ev) => setGen(ev.target.value)}
               className="w-full rounded-xl bg-surface-2 p-2 ring-1 ring-line" />
           </label>
@@ -196,8 +287,8 @@ function EleveBulletin({ eleve, classId, periode, matieres, lignes, bulletin, ou
             <Button variant="secondary" onClick={onPrint}><Printer aria-hidden size={16} />Imprimer</Button>
             <Button disabled={!modifie || envoi || lectureSeule} onClick={async () => {
               setEnvoi(true)
-              const propre = Object.fromEntries(Object.entries(app).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
-              try { await onSave({ student_id: eleve.id, class_id: classId, periode, appreciations: propre, appreciation_generale: gen.trim() || null }) }
+              // Les appréciations par matière déjà enregistrées sont conservées (elles ne figurent plus sur le modèle papier)
+              try { await onSave({ student_id: eleve.id, class_id: classId, periode, appreciations: bulletin?.appreciations ?? {}, appreciation_generale: gen.trim() || null }) }
               finally { setEnvoi(false) }
             }}><Save aria-hidden size={16} />Enregistrer</Button>
           </div>

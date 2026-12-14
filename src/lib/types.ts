@@ -191,10 +191,14 @@ export interface Grade {
   appreciation: string | null
   /** Élève absent à l'évaluation (note vide, « abs ») */
   absent?: boolean
+  /** Contrôle continu (par défaut) ou examen : colonnes du bulletin */
+  type_eval?: TypeEval
   /** Professeur qui a créé la ligne (jamais modifié) */
   cree_par?: string | null
   created_at?: string
 }
+
+export type TypeEval = 'CONTROLE' | 'EXAMEN'
 
 export interface EvaluationInput {
   intitule: string
@@ -202,7 +206,11 @@ export interface EvaluationInput {
   date: string
   bareme: number
   coefficient: number
+  type_eval?: TypeEval
 }
+
+/** Ce qui peut être changé sur une évaluation déjà enregistrée (notes conservées). */
+export interface EvaluationModif { intitule: string; matiere: string; date: string; bareme: number; coefficient: number; type_eval: TypeEval }
 
 export interface GradeEntryInput {
   id?: string                 // note déjà enregistrée (mise à jour) ; absent = nouvelle ligne

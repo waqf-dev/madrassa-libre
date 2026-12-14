@@ -2,7 +2,7 @@ import useSWR, { useSWRConfig } from 'swr'
 import { api } from '../api'
 import { todayIso } from '../format'
 import { enqueue } from '../offline/rollCallQueue'
-import type { AttendanceRecord, ChangeRequestInput, Creneau, EvaluationInput, GradeEntryInput, NouvelEleve, RollCallInput, RollCallResult } from '../types'
+import type { AttendanceRecord, ChangeRequestInput, Creneau, EvaluationInput, EvaluationModif, GradeEntryInput, NouvelEleve, RollCallInput, RollCallResult } from '../types'
 import { useParametres, useScope, useSession } from './session'
 
 export function useTeacherClasses() {
@@ -111,7 +111,7 @@ export function useDeleteEvaluation(classId: string) {
 export function useRenameEvaluation(classId: string) {
   const { mutate } = useSWRConfig()
   const key = ['grades', useScope(), classId]
-  return (ev: { date: string; matiere: string; intitule: string | null }, nouveau: { intitule: string; matiere: string; date: string }) =>
+  return (ev: { date: string; matiere: string; intitule: string | null }, nouveau: EvaluationModif) =>
     mutate(key, api.renameEvaluation(classId, ev, nouveau).then(() => undefined), { populateCache: false, revalidate: true })
 }
 

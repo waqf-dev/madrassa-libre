@@ -23,7 +23,7 @@ export const gradesApi: Pick<Api, 'getClassGrades' | 'submitGrades' | 'getChildr
     if (nouvelles.length) {
       await unwrap(supabase.from('grades').insert(nouvelles.map((e) => ({
         class_id: classId, student_id: e.student_id, note: e.note, absent: !!e.absent, appreciation: e.appreciation,
-        date: ev.date, matiere: ev.matiere, intitule: ev.intitule, bareme: ev.bareme, coefficient: ev.coefficient,
+        date: ev.date, matiere: ev.matiere, intitule: ev.intitule, bareme: ev.bareme, coefficient: ev.coefficient, type_eval: ev.type_eval ?? 'CONTROLE',
       }))))
     }
     // Évaluation déjà enregistrée : mise à jour des notes modifiées (vide = non noté)
@@ -40,6 +40,7 @@ export const gradesApi: Pick<Api, 'getClassGrades' | 'submitGrades' | 'getChildr
     await unwrap(supabase.rpc('modifier_evaluation', {
       p_class: classId, p_date: ev.date, p_matiere: ev.matiere, p_intitule: ev.intitule,
       p_nouvel_intitule: nouveau.intitule, p_nouvelle_matiere: nouveau.matiere, p_nouvelle_date: nouveau.date,
+      p_bareme: nouveau.bareme, p_coefficient: nouveau.coefficient, p_type: nouveau.type_eval,
     }))
   },
 

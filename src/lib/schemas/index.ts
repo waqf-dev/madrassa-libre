@@ -54,6 +54,7 @@ export const evaluationSchema = z.object({
   date: z.string().min(10),
   bareme: z.coerce.number<string>().positive('Barème > 0').max(100),
   coefficient: z.coerce.number<string>().positive('Coefficient > 0').max(10),
+  type_eval: z.enum(['CONTROLE', 'EXAMEN']).default('CONTROLE'),
 })
 export type EvaluationForm = z.infer<typeof evaluationSchema>
 

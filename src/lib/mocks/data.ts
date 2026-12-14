@@ -103,7 +103,7 @@ students.push({ id: uid('s'), family_id: null, nom: 'TRAORE', prenom: 'Fanta', d
 
 export const classes: Classe[] = [
   { id: 'c-1', nom_classe: 'Débutant 1', annee_scolaire: ANNEE, teacher_id: 'u-prof1', creneau_defaut: 'Samedi 9h–12h', jour_semaine: 6, heure_debut: '09:00:00', heure_fin: '12:00:00', groupe: 'PETITS' },
-  { id: 'c-2', nom_classe: 'Coran Niveau 3', annee_scolaire: ANNEE, teacher_id: 'u-prof2', creneau_defaut: 'Dimanche 9h–12h', jour_semaine: 0, heure_debut: '09:00:00', heure_fin: '12:00:00' },
+  { id: 'c-2', nom_classe: 'Coran Niveau 3', annee_scolaire: ANNEE, teacher_id: 'u-prof2', creneau_defaut: 'Dimanche 9h–12h', jour_semaine: 0, heure_debut: '09:00:00', heure_fin: '12:00:00', groupe: 'GRANDS' },
   { id: 'c-3', nom_classe: 'Langue arabe 2', annee_scolaire: ANNEE, teacher_id: 'u-prof1', creneau_defaut: 'Mercredi 14h–16h', jour_semaine: 3, heure_debut: '14:00:00', heure_fin: '16:00:00' },
 ]
 export const classStudents: { class_id: string; student_id: string }[] = students.map((s, i) => ({
@@ -133,7 +133,7 @@ for (const c of classes) {
       grades.push({
         id: uid('g'), student_id: cs.student_id, class_id: c.id, date: iso(subDays(today, joursAvant as number)),
         matiere: MATIERES[c.id]!, intitule: intitule as string, note: Math.round((9 + rand() * 11) * 2) / 2,
-        bareme: 20, coefficient: intitule === 'Récitation' ? 2 : 1, palier: null, cree_par: c.teacher_id ?? null,
+        bareme: 20, coefficient: intitule === 'Récitation' ? 2 : 1, type_eval: intitule === 'Récitation' ? 'EXAMEN' : 'CONTROLE', palier: null, cree_par: c.teacher_id ?? null,
         appreciation: rand() > 0.6 ? 'Bon travail, continue ainsi.' : null,
       })
     }

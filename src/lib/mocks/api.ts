@@ -266,7 +266,7 @@ export const mockApi: Api = {
       const existante = e.id ? db.grades.find((g) => g.id === e.id) : undefined
       if (existante) { existante.note = e.note; existante.absent = !!e.absent; existante.appreciation = e.appreciation; continue }
       db.grades.push({ id: db.newId('g'), class_id: classId, student_id: e.student_id, note: e.note, absent: !!e.absent, appreciation: e.appreciation,
-        date: ev.date, matiere: ev.matiere, intitule: ev.intitule, bareme: ev.bareme, coefficient: ev.coefficient, palier: null })
+        date: ev.date, matiere: ev.matiere, intitule: ev.intitule, bareme: ev.bareme, coefficient: ev.coefficient, type_eval: ev.type_eval ?? 'CONTROLE', palier: null })
     }
     return latence(undefined, 400)
   },
@@ -282,7 +282,13 @@ export const mockApi: Api = {
     assertWrite('professeur', 'admin')
     for (const g of db.grades) {
       if (g.class_id === classId && g.date === ev.date && g.matiere === ev.matiere && (g.intitule ?? null) === ev.intitule) {
+        if (g.note !== null && g.note > nouveau.bareme) throw new Error(`Une note déjà saisie dépasse le nouveau barème (/${nouveau.bareme}) : corrigez-la d'abord.`)
+      }
+    }
+    for (const g of db.grades) {
+      if (g.class_id === classId && g.date === ev.date && g.matiere === ev.matiere && (g.intitule ?? null) === ev.intitule) {
         g.intitule = nouveau.intitule.trim() || null; g.matiere = nouveau.matiere.trim(); g.date = nouveau.date
+        g.bareme = nouveau.bareme; g.coefficient = nouveau.coefficient; g.type_eval = nouveau.type_eval
       }
     }
     return latence(undefined, 300)

@@ -1,6 +1,6 @@
 import type {
   ReglagesStructure,
-  AccountInput, AccountResult, AttendanceRecord, BaremeRow, ChangeRequestInput, ClassCard, Classe, ClasseInput, Creneau, Direction, Ecart, EleveTrouve, EvaluationInput, FamilleLite, Family, FamilyBalance, FamilyInput, Grade, GradeEntryInput, ImportPayload, ImportResult, InscriptionResultat, MotifEcart, NouvelEleve, OnlinePayment, OverviewStats, Parametres, Passage, Payment, PaymentInput, PendingChange, ProfEquipe, ProfileRow, ReminderHistory, ReminderRequest, ReminderResult, RollCallInput, RollCallResult, RosterEntry, Student, StudentAdmin, StudentInput, StudentLite, VirementAttendu, Groupe, PeriodeVacances, PaiementLibre, DemandeAcces, DemandeAccesInput, CompteFamille, VirementInput, VirementPermanent, Whoami, PaymentUpdate, HistoriquePaiement, SuppressionEnCours, DemandeSuppressionVue, CampagneInscription, DemandeInscription, FamillePourInscription, NoticeStatut,
+  AccountInput, AccountResult, AttendanceRecord, BaremeRow, ChangeRequestInput, ClassCard, Classe, ClasseInput, Creneau, Direction, Ecart, EleveTrouve, EvaluationInput, EvaluationModif, FamilleLite, Family, FamilyBalance, FamilyInput, Grade, GradeEntryInput, ImportPayload, ImportResult, InscriptionResultat, MotifEcart, NouvelEleve, OnlinePayment, OverviewStats, Parametres, Passage, Payment, PaymentInput, PendingChange, ProfEquipe, ProfileRow, ReminderHistory, ReminderRequest, ReminderResult, RollCallInput, RollCallResult, RosterEntry, Student, StudentAdmin, StudentInput, StudentLite, VirementAttendu, Groupe, PeriodeVacances, PaiementLibre, DemandeAcces, DemandeAccesInput, CompteFamille, VirementInput, VirementPermanent, Whoami, PaymentUpdate, HistoriquePaiement, SuppressionEnCours, DemandeSuppressionVue, CampagneInscription, DemandeInscription, FamillePourInscription, NoticeStatut,
   Bulletin, Incident, IncidentInput, InfoManquante, Periode, StatutProf,
   AbsenceInput, AbsenceProf, CompteurPermanence, ContactProf, EdtLigne, Permanence, RolePermanence,
   FournisseurEnLigne,
@@ -59,7 +59,7 @@ export interface Api {
   /** Supprime une évaluation entière (réservé à son créateur et à l'administrateur). */
   deleteEvaluation(classId: string, ev: { date: string; matiere: string; intitule: string | null }): Promise<void>
   /** Renomme une évaluation (intitulé, matière, date) ; les notes sont conservées. */
-  renameEvaluation(classId: string, ev: { date: string; matiere: string; intitule: string | null }, nouveau: { intitule: string; matiere: string; date: string }): Promise<void>
+  renameEvaluation(classId: string, ev: { date: string; matiere: string; intitule: string | null }, nouveau: EvaluationModif): Promise<void>
   /** Matières retirées des suggestions : `globale` = pour toute l'appli. */
   listMatieresMasquees(): Promise<{ matiere: string; globale: boolean }[]>
   /** Retire (ou remet) une matière des suggestions. Renvoie 'TOUS' (admin / compte école) ou 'MOI'. */

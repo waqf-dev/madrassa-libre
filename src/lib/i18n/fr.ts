@@ -94,7 +94,7 @@ export const fr = {
   grades: {
     newEval: 'Nouvelle évaluation',
     label: 'Intitulé', subject: 'Matière', outOf: 'Barème', coefficient: 'Coefficient', date: 'Date',
-    subjects: ['Mémorisation Coran', 'Lecture', 'Langue arabe', 'Éducation islamique'],
+    subjects: ['Lecture', 'Sourates', 'Dictée', 'Écriture', 'Kalimaat', 'Doua', 'Croyances', 'Vie du Prophète', 'Participation et comportement'],
     addSubject: 'Ajouter une matière',
     newSubject: 'Nouvelle matière',
     newSubjectPlaceholder: 'Ex. Tajwid, Écriture, Dictée…',

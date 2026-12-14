@@ -1220,6 +1220,15 @@ console.log('\nSuppression d\'une évaluation et matières retirées (migrations
   })
   await ok('l\'administrateur renomme l\'évaluation d\'un professeur', async () =>
     (await as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 2', 'Dictée 3', 'Écriture', current_date) n`)).rows[0].n === 1)
+  await ok('le créateur change barème, coefficient et type (examen), la note reste', async () => {
+    const r = (await as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 3', 'Dictée 3', 'Écriture', current_date, 10, 2, 'EXAMEN') n`)).rows[0].n
+    const g = (await db.query(`select * from grades where intitule = 'Dictée 3'`)).rows[0]
+    return r === 1 && Number(g.bareme) === 10 && Number(g.coefficient) === 2 && g.type_eval === 'EXAMEN' && Number(g.note) === 8
+  })
+  await refuse('barème plus petit qu\'une note saisie : refusé', () =>
+    as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 3', 'Dictée 3', 'Écriture', current_date, 5, null, null)`))
+  await refuse('type d\'évaluation inconnu : refusé', () =>
+    as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 3', 'Dictée 3', 'Écriture', current_date, null, null, 'ORAL')`))
   await db.query(`delete from grades where intitule in ('Dictée 1', 'Dictée 3')`)
   const notesLecture = async () => n(await db.query(`select * from grades where matiere = 'Lecture'`))
   const avant = await notesLecture()

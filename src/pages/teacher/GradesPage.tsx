@@ -24,16 +24,17 @@ import { evaluationSchema, type EvaluationForm } from '../../lib/schemas'
 import { useSession } from '../../lib/hooks/session'
 import { useCouleursEvaluations } from '../../lib/hooks/couleursEvaluations'
 import { useClass, useClassGrades, useClassRoster, useDeleteEvaluation, useMatieresMasquees, useRenameEvaluation, useSubmitGrades } from '../../lib/hooks/teacher'
-import type { Grade } from '../../lib/types'
+import { Segmented } from '../../components/ui/Segmented'
+import type { Grade, TypeEval } from '../../lib/types'
 
 /** id : identifiant de la première note (stable quand l'évaluation est renommée), sert à mémoriser sa couleur. */
-interface Evaluation { key: string; id: string; intitule: string; matiere: string; date: string; bareme: number; coefficient: number; notes: Grade[] }
+interface Evaluation { key: string; id: string; intitule: string; matiere: string; date: string; bareme: number; coefficient: number; type_eval: TypeEval; notes: Grade[] }
 
 function grouper(grades: Grade[]): Evaluation[] {
   const map = new Map<string, Evaluation>()
   for (const g of grades) {
     const key = `${g.date}|${g.matiere}|${g.intitule ?? ''}`
-    const ev = map.get(key) ?? { key, id: '', intitule: g.intitule ?? g.matiere, matiere: g.matiere, date: g.date, bareme: g.bareme, coefficient: g.coefficient, notes: [] }
+    const ev = map.get(key) ?? { key, id: '', intitule: g.intitule ?? g.matiere, matiere: g.matiere, date: g.date, bareme: g.bareme, coefficient: g.coefficient, type_eval: g.type_eval ?? 'CONTROLE', notes: [] }
     ev.notes.push(g)
     map.set(key, ev)
   }
@@ -47,6 +48,11 @@ function grouper(grades: Grade[]): Evaluation[] {
 const CLE_MATIERES = 'madrassa.matieres'
 const lireMatieres = (): string[] => { try { return JSON.parse(localStorage.getItem(CLE_MATIERES) ?? '[]') as string[] } catch { return [] } }
 const memoriserMatieres = (m: string[]) => { try { localStorage.setItem(CLE_MATIERES, JSON.stringify(m)) } catch { /* stockage indisponible */ } }
+const TYPES: { value: TypeEval; label: string }[] = [{ value: 'CONTROLE', label: 'Contrôle continu' }, { value: 'EXAMEN', label: 'Examen' }]
+const libelleType = (t?: TypeEval) => (t === 'EXAMEN' ? 'Examen' : 'Contrôle continu')
+const nombre = (v: string) => Number(v.replace(',', '.').trim())
+interface Edition { intitule: string; matiere: string; date: string; bareme: string; coefficient: string; type_eval: TypeEval }
+
 const sansDoublon = (liste: string[]) => {
   const vus = new Set<string>()
   return liste.map((m) => m.trim()).filter((m) => {
@@ -67,8 +73,8 @@ export default function GradesPage() {
   const deleteEvaluation = useDeleteEvaluation(classId)
   const renameEvaluation = useRenameEvaluation(classId)
   const { couleurs, colorer } = useCouleursEvaluations(me.real_id)
-  // Modification de l'intitulé / la matière / la date d'une évaluation enregistrée
-  const [edition, setEdition] = useState<{ intitule: string; matiere: string; date: string } | null>(null)
+  // Modification d'une évaluation enregistrée : intitulé, matière, date, barème, coefficient, contrôle / examen
+  const [edition, setEdition] = useState<Edition | null>(null)
   const masqueesSrv = useMatieresMasquees()
 
   const [creation, setCreation] = useState(false)
@@ -82,9 +88,14 @@ export default function GradesPage() {
 
   const form = useForm<z.input<typeof evaluationSchema>, unknown, EvaluationForm>({
     resolver: zodResolver(evaluationSchema),
-    defaultValues: { intitule: '', matiere: dictionary.grades.subjects[0], date: todayIso(), bareme: '20', coefficient: '1' },
+    defaultValues: { intitule: '', matiere: dictionary.grades.subjects[0], date: todayIso(), bareme: '20', coefficient: '1', type_eval: 'CONTROLE' },
   })
   const evaluations = useMemo(() => grouper(grades.data ?? []), [grades.data])
+  // Barème proposé : /10 chez les petits, /20 chez les grands (comme leurs bulletins), tant que le professeur n'y a pas touché
+  const groupe = classe.data?.groupe
+  useEffect(() => {
+    if (groupe && !form.formState.dirtyFields.bareme) form.setValue('bareme', groupe === 'PETITS' ? '10' : '20')
+  }, [groupe, form])
   const [ajoutees, setAjoutees] = useState<string[]>(lireMatieres)
   const [nouvelle, setNouvelle] = useState<string | null>(null)
   // Matières retirées des suggestions (base : pour ce compte, ou pour tous si retirées par l'admin / le compte école).
@@ -149,7 +160,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
       if (g.absent) a[g.student_id] = true
     }
     setExistantes(ex); setValues(v); setComments(c); setAbsents(a)
-    setEvaluation({ intitule: ev.notes[0]?.intitule ?? ev.intitule, matiere: ev.matiere, date: ev.date, bareme: ev.bareme, coefficient: ev.coefficient })
+    setEvaluation({ intitule: ev.notes[0]?.intitule ?? ev.intitule, matiere: ev.matiere, date: ev.date, bareme: ev.bareme, coefficient: ev.coefficient, type_eval: ev.type_eval })
   }
   async function supprimerEvaluation() {
     if (!evaluation) return
@@ -168,13 +179,15 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
     if (!evaluation || !edition) return
     const lignes = Object.values(existantes)
     if (!lignes.length) return
+    const bareme = nombre(edition.bareme), coefficient = nombre(edition.coefficient)
     setEnvoi(true)
     try {
-      await renameEvaluation({ date: evaluation.date, matiere: evaluation.matiere, intitule: lignes[0]!.intitule ?? null }, edition)
+      await renameEvaluation({ date: evaluation.date, matiere: evaluation.matiere, intitule: lignes[0]!.intitule ?? null },
+        { intitule: edition.intitule, matiere: edition.matiere, date: edition.date, bareme, coefficient, type_eval: edition.type_eval })
       const intitule = edition.intitule.trim() || edition.matiere.trim()
-      setEvaluation({ ...evaluation, intitule, matiere: edition.matiere.trim(), date: edition.date })
+      setEvaluation({ ...evaluation, intitule, matiere: edition.matiere.trim(), date: edition.date, bareme, coefficient, type_eval: edition.type_eval })
       // les notes ouvertes portent désormais le nouveau nom (utile pour enregistrer ou supprimer ensuite)
-      setExistantes(Object.fromEntries(Object.entries(existantes).map(([k, g]) => [k, { ...g, intitule: edition.intitule.trim() || null, matiere: edition.matiere.trim(), date: edition.date }])))
+      setExistantes(Object.fromEntries(Object.entries(existantes).map(([k, g]) => [k, { ...g, intitule: edition.intitule.trim() || null, matiere: edition.matiere.trim(), date: edition.date, bareme, coefficient, type_eval: edition.type_eval }])))
       setEdition(null); haptic.success(); toast.show('Évaluation modifiée, notes conservées.')
     } catch (e) {
       haptic.error(); toast.show((e as Error).message, { tone: 'error' })
@@ -208,15 +221,22 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
     }
   }
 
+  // Contrôles du formulaire de modification
+  const baremeInvalide = !!edition && !(nombre(edition.bareme) > 0 && nombre(edition.bareme) <= 100)
+  const coefInvalide = !!edition && !(nombre(edition.coefficient) > 0 && nombre(edition.coefficient) <= 10)
+  const notesSaisies = Object.values(existantes).map((g) => g.note).filter((n): n is number => n !== null)
+  const noteMax = notesSaisies.length ? Math.max(...notesSaisies) : null
+
   // Mode saisie
   if (evaluation) {
     return (
       <>
         <TopBar title={evaluation.intitule} back={`/classes/${classId}/grades`}
-          subtitle={`${evaluation.matiere} · ${formatDate(evaluation.date)} · /${evaluation.bareme} · coef. ${evaluation.coefficient}`}
+          subtitle={`${evaluation.matiere} · ${libelleType(evaluation.type_eval)} · ${formatDate(evaluation.date)} · /${evaluation.bareme} · coef. ${evaluation.coefficient}`}
           actions={peutSupprimer ? (<>
-            <Button variant="ghost" size="sm" aria-label="Modifier l’intitulé, la matière ou la date" disabled={envoi}
-              onClick={() => setEdition({ intitule: Object.values(existantes)[0]?.intitule ?? '', matiere: evaluation.matiere, date: evaluation.date })}>
+            <Button variant="ghost" size="sm" aria-label="Modifier l’évaluation (intitulé, matière, date, barème, coefficient, type)" disabled={envoi}
+              onClick={() => setEdition({ intitule: Object.values(existantes)[0]?.intitule ?? '', matiere: evaluation.matiere, date: evaluation.date,
+                bareme: String(evaluation.bareme).replace('.', ','), coefficient: String(evaluation.coefficient).replace('.', ','), type_eval: evaluation.type_eval ?? 'CONTROLE' })}>
               <Pencil aria-hidden size={18} /><span className="hidden sm:inline">Modifier</span>
             </Button>
             <Button variant="ghost" size="sm" className="me-1 text-danger" aria-label="Supprimer l’évaluation" disabled={envoi} onClick={() => void supprimerEvaluation()}>
@@ -241,7 +261,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
           </div>
         </ActionBar>
         <BottomSheet open={!!edition} onOpenChange={(o) => { if (!o) setEdition(null) }} title="Modifier l’évaluation"
-          description="Les notes déjà saisies sont conservées.">
+          description="Intitulé, matière, barème, coefficient, contrôle ou examen, date : les notes déjà saisies sont conservées.">
           {edition && (
             <form noValidate className="space-y-3" onSubmit={(e) => { e.preventDefault(); void renommer() }}>
               <TextField label={t('grades.label')} value={edition.intitule} maxLength={120}
@@ -249,9 +269,19 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
               <SelectField label={t('grades.subject')} value={edition.matiere} onChange={(e) => setEdition({ ...edition, matiere: e.target.value })}>
                 {sansDoublon([edition.matiere, ...matieres]).map((m) => <option key={m}>{m}</option>)}
               </SelectField>
+              <div className="grid grid-cols-2 gap-3">
+                <TextField label={t('grades.outOf')} inputMode="decimal" value={edition.bareme} error={baremeInvalide ? 'Barème entre 0 et 100' : undefined}
+                  onChange={(e) => setEdition({ ...edition, bareme: e.target.value })} />
+                <TextField label={t('grades.coefficient')} inputMode="decimal" value={edition.coefficient} error={coefInvalide ? 'Coefficient entre 0 et 10' : undefined}
+                  onChange={(e) => setEdition({ ...edition, coefficient: e.target.value })} />
+              </div>
+              {noteMax !== null && !baremeInvalide && nombre(edition.bareme) < noteMax && (
+                <p className="text-sm text-danger">Une note saisie ({String(noteMax).replace('.', ',')}) dépasse ce barème : corrigez-la d’abord.</p>)}
+              <Segmented label="Type d’évaluation" value={edition.type_eval} onChange={(v) => setEdition({ ...edition, type_eval: v })} options={TYPES} className="w-full" />
               <TextField label={t('grades.date')} type="date" max={todayIso()} value={edition.date}
                 onChange={(e) => setEdition({ ...edition, date: e.target.value })} />
-              <Button type="submit" size="lg" block disabled={envoi || !edition.matiere.trim() || !edition.date}>Enregistrer les modifications</Button>
+              <Button type="submit" size="lg" block disabled={envoi || !edition.matiere.trim() || !edition.date || baremeInvalide || coefInvalide
+                || (noteMax !== null && nombre(edition.bareme) < noteMax)}>Enregistrer les modifications</Button>
             </form>
           )}
         </BottomSheet>
@@ -281,7 +311,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
                   style={couleur ? { background: `color-mix(in srgb, ${couleur} var(--mix-couleur-classe), var(--color-surface))`, borderInlineStart: `6px solid color-mix(in srgb, ${couleur} 100%, #000 18%)` } : undefined}>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{ev.intitule}</div>
-                    <div className="text-sm text-muted">{ev.matiere} · {formatDate(ev.date)} · coef. {ev.coefficient}</div>
+                    <div className="text-sm text-muted">{ev.matiere}{ev.type_eval === 'EXAMEN' ? ' · Examen' : ''} · {formatDate(ev.date)} · /{ev.bareme} · coef. {ev.coefficient}</div>
                     <div className="text-xs text-muted">{notes.length} noté{notes.length > 1 ? 's' : ''} sur {roster.data?.length ?? ev.notes.length}{abs ? ` · ${abs} abs.` : ''} · toucher pour compléter / modifier</div>
                   </div>
                   {moy !== null && <Badge tone="primary">{t('grades.average')} {moy.toFixed(1).replace('.', ',')}/{ev.bareme}</Badge>}
@@ -330,6 +360,9 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
                 </Button>
               </div>
             )}
+          </div>
+          <div className="col-span-2">
+            <Segmented label="Type d’évaluation" value={form.watch('type_eval') ?? 'CONTROLE'} onChange={(v) => form.setValue('type_eval', v)} options={TYPES} className="w-full" />
           </div>
           <TextField label={t('grades.outOf')} inputMode="decimal" error={form.formState.errors.bareme?.message} {...form.register('bareme')} />
           <TextField label={t('grades.coefficient')} inputMode="decimal" error={form.formState.errors.coefficient?.message} {...form.register('coefficient')} />
