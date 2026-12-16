@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
-const base = 'pressable block rounded-2xl bg-surface p-4 text-start shadow-sm ring-1 ring-line hover:ring-primary/30'
+const base = 'pressable block rounded-[1.25rem] bg-surface p-4 text-start shadow-doux ring-1 ring-line hover:ring-primary/30'
 
 export function PressableCard({ to, onClick, children, className = '', label, style }: {
   to?: string
@@ -16,5 +16,5 @@ export function PressableCard({ to, onClick, children, className = '', label, st
 }
 
 export function Card({ children, className = '', style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
-  return <section className={`rounded-2xl bg-surface p-4 shadow-sm ring-1 ring-line ${className}`} style={style}>{children}</section>
+  return <section className={`rounded-[1.25rem] bg-surface p-4 shadow-doux ring-1 ring-line ${className}`} style={style}>{children}</section>
 }

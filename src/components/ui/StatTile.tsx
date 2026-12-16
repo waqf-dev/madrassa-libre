@@ -15,11 +15,12 @@ export function StatTile({ label, value, hint, icon: Icon, tone = 'default', pro
   progression?: { part: number; libelle: string }
 }) {
   return (
-    <div className="rounded-2xl bg-surface p-4 shadow-sm ring-1 ring-line">
+    <div className="@container min-w-0 rounded-[1.25rem] bg-surface p-4 shadow-doux ring-1 ring-line">
       <div className="flex items-center gap-2 text-xs font-medium text-muted">
         {Icon && <Icon aria-hidden size={14} />}{label}
       </div>
-      <div className={`mt-1 text-2xl font-bold tabular-nums ${TONES[tone]}`}>{value}</div>
+      {/* Taille du chiffre selon la largeur de la tuile : un montant ne déborde jamais, même en grand texte */}
+      <div className={`mt-1 text-[min(1.5rem,20cqi)] leading-tight font-bold tabular-nums whitespace-nowrap ${TONES[tone]}`}>{value}</div>
       {hint && <div className="mt-0.5 text-xs text-muted">{hint}</div>}
       {progression && (
         <div className="mt-2">

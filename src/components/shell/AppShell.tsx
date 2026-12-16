@@ -43,10 +43,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const style = { '--top-inset': me.impersonating ? 'calc(2.75rem + env(safe-area-inset-top))' : '0px' } as CSSProperties
 
   return (
-    <div style={style} className="min-h-dvh bg-bg">
+    <div style={style} className="min-h-dvh">
       {me.impersonating && <ImpersonationBanner />}
       <SideNav />
-      <main className="pb-[calc(5rem+env(safe-area-inset-bottom))] lg:ps-64 lg:pb-8">{children}</main>
+      <main className="pb-[calc(6rem+env(safe-area-inset-bottom))] lg:ps-64 lg:pb-8">{children}</main>
       <BottomNav />
     </div>
   )

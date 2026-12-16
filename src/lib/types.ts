@@ -204,7 +204,7 @@ export interface Grade {
   created_at?: string
 }
 
-export type TypeEval = 'CONTROLE' | 'EXAMEN'
+export type TypeEval = 'CONTROLE' | 'EXAMEN' | 'SIMPLE'
 
 export interface EvaluationInput {
   intitule: string

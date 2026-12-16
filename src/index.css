@@ -101,6 +101,8 @@
   * { scrollbar-width: none; }
   body {
     @apply bg-bg font-sans text-ink antialiased;
+    background-image: radial-gradient(120% 60% at 100% 0%, color-mix(in srgb, var(--c-primary) 7%, transparent), transparent 60%);
+    background-attachment: fixed;
     overscroll-behavior-y: none;
   }
   button, a, label, [role="radio"], [role="tab"], nav {
@@ -115,6 +117,39 @@
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
 @utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 @utility mb-safe { margin-bottom: env(safe-area-inset-bottom); }
+
+/* ===================== Design 2027 (maquette UX mobile) ===================== */
+/* Ombre douce « physique » des cartes */
+@utility shadow-doux {
+  box-shadow: 0 1px 2px rgb(30 41 59 / 0.05), 0 8px 24px -14px rgb(30 41 59 / 0.18);
+}
+/* Titre de page : taille mesurée, s'adapte à la largeur (petits écrans, grand texte Android) */
+@utility titre-page {
+  font-size: clamp(1.35rem, 1.05rem + 1.6vw, 1.75rem);
+  line-height: 1.2;
+}
+/* Bouton rond blanc de la barre du haut */
+@utility bouton-rond {
+  background: var(--c-surface);
+  box-shadow: 0 1px 2px rgb(30 41 59 / 0.06), inset 0 0 0 1px var(--c-line);
+}
+/* Barre de navigation flottante : verre dépoli avec plancher de contraste */
+.nav-verre {
+  background: color-mix(in srgb, var(--c-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 10px 30px -12px rgb(15 40 32 / 0.28), 0 2px 6px rgb(15 40 32 / 0.06);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .nav-verre { background: var(--c-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Lignes « infos + badge / montant / boutons » : si la colonne d'infos devenait trop étroite
+   (petit écran, texte agrandi dans les réglages du téléphone), les éléments de fin passent dessous
+   au lieu d'écraser le texte mot par mot. */
+.flex:not(ul):has(> .min-w-0.flex-1:not(.truncate):not(.flex):not(li)) { flex-wrap: wrap; }
+.flex:not(ul) > .min-w-0.flex-1:not(.truncate):not(.flex):not(li) { min-width: min(8.5rem, 100%); }
+.flex:not(ul):has(> .min-w-0.flex-1:not(.truncate):not(.flex):not(li)) > :last-child:not(.min-w-0) { margin-inline-start: auto; }
 
 /* Appui tactile : léger rétrécissement */
 @utility pressable {

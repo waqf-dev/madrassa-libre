@@ -52,12 +52,12 @@ export function TopBar({ title, titleClass = '', subtitle, back, actions }: {
 
   return (
     <>
-      <header className={`sticky z-30 flex min-h-14 items-center gap-1 px-2 transition-[background-color,box-shadow] duration-200 ${
-          me.impersonating ? '' : 'pt-safe'} ${scrolled ? 'bg-surface/95 shadow-sm backdrop-blur' : 'bg-bg'}`}
+      <header className={`sticky z-30 flex min-h-14 items-center gap-1.5 px-3 transition-[background-color,box-shadow] duration-200 ${
+          me.impersonating ? '' : 'pt-safe'} ${scrolled ? 'bg-surface/95 shadow-sm backdrop-blur' : 'bg-transparent'}`}
         style={{ top: 'var(--top-inset)' }}>
         {back && (
           <button onClick={() => (back === true ? navigate(-1) : navigate(back))} aria-label={t('common.back')}
-            className="pressable grid h-11 w-11 place-items-center rounded-full text-primary hover:bg-primary-soft">
+            className="pressable bouton-rond grid h-11 w-11 shrink-0 place-items-center rounded-full text-primary">
             <ChevronLeft aria-hidden size={26} className="rtl:rotate-180" />
           </button>
         )}
@@ -68,19 +68,19 @@ export function TopBar({ title, titleClass = '', subtitle, back, actions }: {
         <SyncStatus />
         {actions}
         <Link to="/plus" aria-label="Plus : don, à propos, crédits" title="Plus"
-          className="pressable grid h-11 w-9 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-ink">
+          className="pressable grid h-11 w-9 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-ink">
           <MoreHorizontal aria-hidden size={20} />
         </Link>
         <Link to="/reglement" aria-label={t('reglement.title')} title={t('reglement.title')}
-          className="pressable grid h-11 w-11 place-items-center rounded-full text-primary hover:bg-primary-soft">
-          <BookOpenText aria-hidden size={22} />
+          className="pressable bouton-rond grid h-10 w-10 shrink-0 place-items-center rounded-full text-primary">
+          <BookOpenText aria-hidden size={19} />
         </Link>
         {me.role === 'famille' ? (
-          <Link to="/profile" aria-label={t('nav.profile')} className="pressable grid h-11 w-11 place-items-center lg:hidden">
+          <Link to="/profile" aria-label={t('nav.profile')} className="pressable grid h-11 w-11 shrink-0 place-items-center lg:hidden">
             <Avatar prenom={me.prenom} nom={me.nom} size={34} />
           </Link>
         ) : (
-          <button onClick={() => setCompte(true)} aria-label={t('nav.profile')} className="pressable grid h-11 w-11 place-items-center lg:hidden">
+          <button onClick={() => setCompte(true)} aria-label={t('nav.profile')} className="pressable grid h-11 w-11 shrink-0 place-items-center lg:hidden">
             <Avatar prenom={me.prenom} nom={me.nom} size={34} />
           </button>
         )}
@@ -88,7 +88,7 @@ export function TopBar({ title, titleClass = '', subtitle, back, actions }: {
 
       <div className="px-4 pt-1 pb-4 lg:px-8 lg:pt-6">
         <ModeCompte />
-        <h1 className={`text-[1.75rem] leading-tight font-bold tracking-tight ${titleClass}`}>{title}</h1>
+        <h1 className={`titre-page break-words font-bold tracking-tight ${titleClass}`}>{title}</h1>
         {subtitle && <div className="mt-1 text-sm text-muted">{subtitle}</div>}
       </div>
 

@@ -31,7 +31,7 @@ function moyPonderee(g: Grade[], echelle: number) {
 }
 
 /**
- * Lignes du bulletin pour un élève : contrôle continu, examen, moyenne (= moyenne des deux, ou celle qui existe).
+ * Lignes du bulletin pour un élève : contrôle continu, examen, moyenne (= moyenne de ce qui existe parmi CC, examen et notes « non précisé »).
  * Les lignes du modèle papier viennent d'abord ; les matières qui n'y correspondent pas sont ajoutées dessous.
  */
 function calculer(grades: Grade[], studentId: string, modele: LigneModele[], autres: string[], echelle: number): Calcul {
@@ -40,10 +40,12 @@ function calculer(grades: Grade[], studentId: string, modele: LigneModele[], aut
       const toutes = grades.filter((x) => x.student_id === studentId
         && (l.cle.startsWith('autre:') ? normaliser(x.matiere) === normaliser(l.fr) : ligneDeMatiere(x.matiere, modele) === l.cle))
       const notees = toutes.filter((x) => x.note !== null)
-      const cc = arrondi(moyPonderee(notees.filter((x) => x.type_eval !== 'EXAMEN'), echelle))
+      const cc = arrondi(moyPonderee(notees.filter((x) => x.type_eval === 'CONTROLE'), echelle))
       const ex = arrondi(moyPonderee(notees.filter((x) => x.type_eval === 'EXAMEN'), echelle))
+      // Type « non précisé » : compte seulement dans la moyenne de la matière (comme avant les colonnes CC / examen)
+      const si = arrondi(moyPonderee(notees.filter((x) => x.type_eval !== 'CONTROLE' && x.type_eval !== 'EXAMEN'), echelle))
       // « abs » : aucune note dans la matière et absent à au moins une évaluation
-      return { ...l, cc, ex, moy: arrondi(moyenne([cc, ex])), nb: notees.length, abs: !notees.length && toutes.some((x) => x.absent) }
+      return { ...l, cc, ex, moy: arrondi(moyenne([cc, ex, si])), nb: notees.length, abs: !notees.length && toutes.some((x) => x.absent) }
     })
   const total = { cc: arrondi(moyenne(lignes.map((l) => l.cc))), ex: arrondi(moyenne(lignes.map((l) => l.ex))), moy: arrondi(moyenne(lignes.map((l) => l.moy))), abs: false, nb: 0 }
   return { lignes, total }

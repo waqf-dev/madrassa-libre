@@ -1238,6 +1238,10 @@ console.log('\nSuppression d\'une évaluation et matières retirées (migrations
     as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 3', 'Dictée 3', 'Écriture', current_date, 5, null, null)`))
   await refuse('type d\'évaluation inconnu : refusé', () =>
     as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 3', 'Dictée 3', 'Écriture', current_date, null, null, 'ORAL')`))
+  await ok('type « non précisé » (SIMPLE) accepté', async () => {
+    await as(U.admin, `select modifier_evaluation('${C.c2}', current_date, 'Écriture', 'Dictée 3', 'Dictée 3', 'Écriture', current_date, null, null, 'SIMPLE')`)
+    return (await db.query(`select type_eval from grades where intitule = 'Dictée 3'`)).rows[0].type_eval === 'SIMPLE'
+  })
   await db.query(`delete from grades where intitule in ('Dictée 1', 'Dictée 3')`)
   const notesLecture = async () => n(await db.query(`select * from grades where matiere = 'Lecture'`))
   const avant = await notesLecture()

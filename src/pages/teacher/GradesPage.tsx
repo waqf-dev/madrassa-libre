@@ -34,7 +34,7 @@ function grouper(grades: Grade[]): Evaluation[] {
   const map = new Map<string, Evaluation>()
   for (const g of grades) {
     const key = `${g.date}|${g.matiere}|${g.intitule ?? ''}`
-    const ev = map.get(key) ?? { key, id: '', intitule: g.intitule ?? g.matiere, matiere: g.matiere, date: g.date, bareme: g.bareme, coefficient: g.coefficient, type_eval: g.type_eval ?? 'CONTROLE', cree_par: null, co_editeurs: [], notes: [] }
+    const ev = map.get(key) ?? { key, id: '', intitule: g.intitule ?? g.matiere, matiere: g.matiere, date: g.date, bareme: g.bareme, coefficient: g.coefficient, type_eval: g.type_eval ?? 'SIMPLE', cree_par: null, co_editeurs: [], notes: [] }
     ev.notes.push(g)
     map.set(key, ev)
   }
@@ -49,8 +49,9 @@ function grouper(grades: Grade[]): Evaluation[] {
 const CLE_MATIERES = 'madrassa.matieres'
 const lireMatieres = (): string[] => { try { return JSON.parse(localStorage.getItem(CLE_MATIERES) ?? '[]') as string[] } catch { return [] } }
 const memoriserMatieres = (m: string[]) => { try { localStorage.setItem(CLE_MATIERES, JSON.stringify(m)) } catch { /* stockage indisponible */ } }
-const TYPES: { value: TypeEval; label: string }[] = [{ value: 'CONTROLE', label: 'Contrôle continu' }, { value: 'EXAMEN', label: 'Examen' }]
-const libelleType = (t?: TypeEval) => (t === 'EXAMEN' ? 'Examen' : 'Contrôle continu')
+/** « Non précisé » : la note compte dans la moyenne de la matière, sans aller en colonne contrôle continu ni examen. */
+const TYPES: { value: TypeEval; label: string }[] = [{ value: 'SIMPLE', label: 'Non précisé' }, { value: 'CONTROLE', label: 'Contrôle continu' }, { value: 'EXAMEN', label: 'Examen' }]
+const libelleType = (t?: TypeEval) => (t === 'EXAMEN' ? 'Examen' : t === 'CONTROLE' ? 'Contrôle continu' : 'Type non précisé')
 const nombre = (v: string) => Number(v.replace(',', '.').trim())
 interface Edition { intitule: string; matiere: string; date: string; bareme: string; coefficient: string; type_eval: TypeEval }
 
@@ -107,7 +108,7 @@ export default function GradesPage() {
 
   const form = useForm<z.input<typeof evaluationSchema>, unknown, EvaluationForm>({
     resolver: zodResolver(evaluationSchema),
-    defaultValues: { intitule: '', matiere: dictionary.grades.subjects[0], date: todayIso(), bareme: '20', coefficient: '1', type_eval: 'CONTROLE' },
+    defaultValues: { intitule: '', matiere: dictionary.grades.subjects[0], date: todayIso(), bareme: '20', coefficient: '1', type_eval: 'SIMPLE' },
   })
   const evaluations = useMemo(() => grouper(grades.data ?? []), [grades.data])
   // Barème proposé : /10 chez les petits, /20 chez les grands (comme leurs bulletins), tant que le professeur n'y a pas touché
@@ -313,7 +314,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
               </Button>)}
             <Button variant="ghost" size="sm" aria-label="Modifier l’évaluation (intitulé, matière, date, barème, coefficient, type)" disabled={envoi}
               onClick={() => setEdition({ intitule: Object.values(existantes)[0]?.intitule ?? '', matiere: evaluation.matiere, date: evaluation.date,
-                bareme: String(evaluation.bareme).replace('.', ','), coefficient: String(evaluation.coefficient).replace('.', ','), type_eval: evaluation.type_eval ?? 'CONTROLE' })}>
+                bareme: String(evaluation.bareme).replace('.', ','), coefficient: String(evaluation.coefficient).replace('.', ','), type_eval: evaluation.type_eval ?? 'SIMPLE' })}>
               <Pencil aria-hidden size={18} /><span className="hidden sm:inline">Modifier</span>
             </Button>
             {peutSupprimer && (
@@ -389,8 +390,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
 
   return (
     <>
-      <TopBar title={`${t('nav.grades')} — ${classe.data?.nom_classe ?? ''}`} back={`/classes/${classId}`}
-        actions={<Button size="sm" onClick={() => setCreation(true)} className="me-1"><Plus aria-hidden size={18} /><span className="hidden sm:inline">{t('grades.newEval')}</span></Button>} />
+      <TopBar title={`${t('nav.grades')} — ${classe.data?.nom_classe ?? ''}`} back={`/classes/${classId}`} />
       <div className="mx-auto lg:mx-0 max-w-2xl space-y-3 px-4 lg:px-8">
         <Button size="lg" block onClick={() => setCreation(true)}><Plus aria-hidden size={20} />{t('grades.newEval')}</Button>
         <h2 className="pt-2 text-sm font-semibold text-muted">{t('grades.history')}</h2>
@@ -403,29 +403,29 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
             const couleur = couleurs[ev.id]
             const modifiable = peutModifier(ev)
             return (
-              <div key={ev.key} className="relative">
-              <button type="button" onClick={() => ouvrir(ev, false)} className="block w-full text-start"
-                aria-label={`${ev.intitule} : voir les notes`}>
-                <Card className="flex items-center gap-3"
-                  style={couleur ? { background: `color-mix(in srgb, ${couleur} var(--mix-couleur-classe), var(--color-surface))`, borderInlineStart: `6px solid color-mix(in srgb, ${couleur} 100%, #000 18%)` } : undefined}>
+              <Card key={ev.key} className="!p-0 overflow-hidden"
+                style={couleur ? { background: `color-mix(in srgb, ${couleur} var(--mix-couleur-classe), var(--color-surface))`, borderInlineStart: `6px solid color-mix(in srgb, ${couleur} 100%, #000 18%)` } : undefined}>
+                {/* Infos sur toute la largeur, actions sur une ligne dessous : rien ne s'écrase sur les petits écrans ni avec un grand texte */}
+                <button type="button" onClick={() => ouvrir(ev, false)} className="flex w-full items-start gap-2 px-4 pt-3 pb-2 text-start"
+                  aria-label={`${ev.intitule} : voir les notes`}>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">{ev.intitule}</div>
-                    <div className="text-sm text-muted">{ev.matiere}{ev.type_eval === 'EXAMEN' ? ' · Examen' : ''} · {formatDate(ev.date)} · /{ev.bareme} · coef. {ev.coefficient}</div>
+                    <div className="break-words font-semibold">{ev.intitule}</div>
+                    <div className="text-sm text-muted">{[ev.matiere, ev.type_eval === 'SIMPLE' ? null : libelleType(ev.type_eval), formatDate(ev.date), `/${ev.bareme}`, `coef. ${ev.coefficient}`].filter(Boolean).join(' · ')}</div>
                     <div className="text-xs text-muted">{notes.length} noté{notes.length > 1 ? 's' : ''} sur {roster.data?.length ?? ev.notes.length}{abs ? ` · ${abs} abs.` : ''} · par {nomCollegue(ev.cree_par)}{ev.co_editeurs.length ? ` (+${ev.co_editeurs.length})` : ''}</div>
                   </div>
+                  <ChevronRight aria-hidden size={18} className="mt-1 shrink-0 text-muted rtl:rotate-180" />
+                </button>
+                <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
                   {moy !== null && <Badge tone="primary">{t('grades.average')} {moy.toFixed(1).replace('.', ',')}/{ev.bareme}</Badge>}
-                  <span aria-hidden className={`shrink-0 ${modifiable ? 'w-[8.75rem]' : 'w-8'}`} />
-                  <ChevronRight aria-hidden size={18} className="shrink-0 text-muted rtl:rotate-180" />
-                </Card>
-              </button>
-              <div className="absolute inset-y-0 end-9 flex items-center gap-1">
-                {modifiable && (
-                  <Button variant="secondary" size="sm" onClick={() => ouvrir(ev, true)} aria-label={`Modifier « ${ev.intitule} »`}>
-                    <Pencil aria-hidden size={15} />Modifier
-                  </Button>)}
-                <PastilleCouleur couleur={couleur} libelle={ev.intitule} onChange={(hex) => colorer(ev.id, hex)} />
-              </div>
-              </div>
+                  <div className="ms-auto flex items-center gap-1">
+                    {modifiable && (
+                      <Button variant="secondary" size="sm" onClick={() => ouvrir(ev, true)} aria-label={`Modifier « ${ev.intitule} »`}>
+                        <Pencil aria-hidden size={15} />Modifier
+                      </Button>)}
+                    <PastilleCouleur couleur={couleur} libelle={ev.intitule} onChange={(hex) => colorer(ev.id, hex)} />
+                  </div>
+                </div>
+              </Card>
             )
           })}
         </Async>
@@ -465,7 +465,7 @@ Les évaluations et les notes déjà enregistrées dans cette matière sont cons
             )}
           </div>
           <div className="col-span-2">
-            <Segmented label="Type d’évaluation" value={form.watch('type_eval') ?? 'CONTROLE'} onChange={(v) => form.setValue('type_eval', v)} options={TYPES} className="w-full" />
+            <Segmented label="Type d’évaluation" value={form.watch('type_eval') ?? 'SIMPLE'} onChange={(v) => form.setValue('type_eval', v)} options={TYPES} className="w-full" />
           </div>
           <TextField label={t('grades.outOf')} inputMode="decimal" error={form.formState.errors.bareme?.message} {...form.register('bareme')} />
           <TextField label={t('grades.coefficient')} inputMode="decimal" error={form.formState.errors.coefficient?.message} {...form.register('coefficient')} />
